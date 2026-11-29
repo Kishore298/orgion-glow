@@ -724,94 +724,74 @@ describe('ORGION Core Business Rules & Integrations', () => {
     });
   });
 
-  describe('9. Weekly Rating Reminder Emails (Every 7th Day Until Rated)', () => {
-    it('sends weekly reminder starting day 7 and stops once all items are rated', async () => {
-      const { runWeeklyRatingReminders } = require('../src/jobs/cron');
-      const deliveredAt = new Date('2026-11-01T10:00:00Z');
+  describe('9. Admin-Triggered Rating Reminder (Email + Push Notification)', () => {
+    it('triggers both email and push for unrated delivered orders and blocks fully rated orders', async () => {
+      const { sendRatingReminderCore } = require('../src/controllers/adminCustomersReviews.controller');
       const sentCalls = [];
-      const seenDedupeKeys = new Set();
+      let ratedProducts = [];
 
       const sampleOrder = {
-        _id: 'ord_weekly_1',
+        _id: 'ord_admin_rem_1',
         orderNumber: 'ORGION-26-00099',
         status: 'delivered',
-        deliveredAt,
-        user: { _id: 'u_99', name: 'Kavya', email: 'kavya@example.com', isBlocked: false },
+        deliveredAt: new Date('2026-11-01T10:00:00Z'),
+        user: {
+          _id: 'u_99',
+          name: 'Kavya',
+          email: 'kavya@example.com',
+          isBlocked: false,
+          fcmTokens: [{ token: 'fcm_tok_1' }],
+        },
         items: [{ product: 'p_soap', name: 'GlowX Soap' }],
       };
 
-      let ratedProducts = [];
       const FakeOrder = {
-        find: () => ({
+        findOne: () => ({
           populate: () => ({
-            limit: () => ({
-              lean: async () => [sampleOrder],
-            }),
+            lean: async () => sampleOrder,
           }),
         }),
       };
       const FakeReview = {
         find: () => ({
           select: () => ({
-            lean: async () => ratedProducts.map((pid) => ({ order: 'ord_weekly_1', product: pid })),
+            lean: async () => ratedProducts.map((pid) => ({ order: 'ord_admin_rem_1', product: pid })),
           }),
         }),
       };
       const fakeNotifyNow = async (event, payload) => {
-        if (seenDedupeKeys.has(payload.emailDedupeKey)) {
-          return { email: { deduped: true } };
-        }
-        seenDedupeKeys.add(payload.emailDedupeKey);
-        sentCalls.push({ event, weekNumber: payload.weekNumber, unrated: payload.unratedItems.length });
-        return { email: { ok: true } };
+        sentCalls.push({
+          event,
+          unrated: payload.unratedItems.length,
+          emailKey: payload.emailDedupeKey,
+          pushKey: payload.pushDedupeKey,
+        });
+        return {
+          email: { ok: true },
+          push: { ok: true, successCount: 1 },
+        };
       };
 
-      // Day 6: < 7 days -> no reminder
-      const day6 = await runWeeklyRatingReminders({
-        Order: FakeOrder,
-        Review: FakeReview,
-        notifyNow: fakeNotifyNow,
-        now: new Date('2026-11-07T09:59:59Z'),
-      });
-      assert.equal(day6.sent, 0);
+      const res = await sendRatingReminderCore(
+        { orderId: 'ord_admin_rem_1' },
+        { Order: FakeOrder, Review: FakeReview, notifyNow: fakeNotifyNow }
+      );
+      assert.equal(res.email.status, 'sent');
+      assert.equal(res.push.status, 'sent');
+      assert.equal(sentCalls.length, 1);
+      assert.equal(sentCalls[0].event, 'RATING_REMINDER');
+      assert.equal(sentCalls[0].unrated, 1);
 
-      // Day 7: week 1 reminder sent once, repeated check deduped
-      const day7 = await runWeeklyRatingReminders({
-        Order: FakeOrder,
-        Review: FakeReview,
-        notifyNow: fakeNotifyNow,
-        now: new Date('2026-11-08T10:00:00Z'),
-      });
-      const day7Repeat = await runWeeklyRatingReminders({
-        Order: FakeOrder,
-        Review: FakeReview,
-        notifyNow: fakeNotifyNow,
-        now: new Date('2026-11-09T10:00:00Z'),
-      });
-      assert.equal(day7.sent, 1);
-      assert.equal(day7Repeat.sent, 0);
-      assert.equal(sentCalls[0].weekNumber, 1);
-
-      // Day 14: week 2 reminder sent because still unrated
-      const day14 = await runWeeklyRatingReminders({
-        Order: FakeOrder,
-        Review: FakeReview,
-        notifyNow: fakeNotifyNow,
-        now: new Date('2026-11-15T10:00:00Z'),
-      });
-      assert.equal(day14.sent, 1);
-      assert.equal(sentCalls[1].weekNumber, 2);
-
-      // Customer rates product -> Day 21 sends nothing
+      // Once all items are rated, admin trigger rejects with 400
       ratedProducts = ['p_soap'];
-      const day21 = await runWeeklyRatingReminders({
-        Order: FakeOrder,
-        Review: FakeReview,
-        notifyNow: fakeNotifyNow,
-        now: new Date('2026-11-22T10:00:00Z'),
-      });
-      assert.equal(day21.sent, 0);
-      assert.equal(sentCalls.length, 2);
+      await assert.rejects(
+        () =>
+          sendRatingReminderCore(
+            { orderId: 'ord_admin_rem_1' },
+            { Order: FakeOrder, Review: FakeReview, notifyNow: fakeNotifyNow }
+          ),
+        (err) => err.statusCode === 400
+      );
     });
   });
 });

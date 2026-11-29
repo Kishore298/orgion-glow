@@ -3,7 +3,9 @@ const User = require('../models/User');
 const Order = require('../models/Order');
 const Review = require('../models/Review');
 const Product = require('../models/Product');
+const NotificationLog = require('../models/NotificationLog');
 const { recalcProductRating } = require('../services/rating.service');
+const { notifyNow } = require('../services/notification.service');
 const { ApiError, asyncHandler, sendSuccess } = require('../utils/apiResponse');
 
 // --- CUSTOMERS ---
@@ -371,6 +373,184 @@ const bulkReviewAction = asyncHandler(async (req, res) => {
   return sendSuccess(res, { affected: reviews.length }, 'Bulk review action completed');
 });
 
+const SEVEN_DAYS_MS = 7 * 24 * 60 * 60 * 1000;
+
+function buildOrderRefFilter(ref) {
+  return /^[0-9a-fA-F]{24}$/.test(String(ref || ''))
+    ? { _id: ref }
+    : { orderNumber: String(ref || '').toUpperCase() };
+}
+
+const listOverdueRatingReminders = asyncHandler(async (req, res) => {
+  const now = new Date();
+  const cutoff = new Date(now.getTime() - SEVEN_DAYS_MS);
+
+  const deliveredOrders = await Order.find({
+    status: 'delivered',
+    $or: [
+      { deliveredAt: { $lt: cutoff } },
+      { deliveredAt: { $exists: false }, updatedAt: { $lt: cutoff } },
+      { deliveredAt: null, updatedAt: { $lt: cutoff } },
+    ],
+  })
+    .populate('user', 'name mobile email fcmTokens isBlocked')
+    .sort({ deliveredAt: 1, updatedAt: 1 })
+    .limit(200)
+    .lean();
+
+  if (deliveredOrders.length === 0) {
+    return sendSuccess(res, { items: [], total: 0 });
+  }
+
+  const orderIds = deliveredOrders.map((o) => o._id);
+  const [existingReviews, reminderLogs] = await Promise.all([
+    Review.find({ order: { $in: orderIds }, source: 'customer' })
+      .select('order product')
+      .lean(),
+    NotificationLog.find({ order: { $in: orderIds }, event: 'RATING_REMINDER' })
+      .sort({ createdAt: -1 })
+      .select('order channel status error payload sentAt createdAt')
+      .lean(),
+  ]);
+
+  const ratedByOrder = new Map();
+  for (const r of existingReviews) {
+    const key = String(r.order);
+    if (!ratedByOrder.has(key)) ratedByOrder.set(key, new Set());
+    ratedByOrder.get(key).add(String(r.product));
+  }
+
+  const logsByOrder = new Map();
+  for (const log of reminderLogs) {
+    const key = String(log.order);
+    if (!logsByOrder.has(key)) logsByOrder.set(key, []);
+    logsByOrder.get(key).push(log);
+  }
+
+  const items = [];
+  for (const order of deliveredOrders) {
+    const ratedSet = ratedByOrder.get(String(order._id)) || new Set();
+    const unratedItems = (order.items || []).filter((i) => !ratedSet.has(String(i.product)));
+    if (unratedItems.length === 0) continue;
+
+    const deliveredAt = new Date(order.deliveredAt || order.updatedAt || order.createdAt);
+    const daysSinceDelivery = Math.floor((now.getTime() - deliveredAt.getTime()) / (24 * 60 * 60 * 1000));
+
+    const orderLogs = logsByOrder.get(String(order._id)) || [];
+    const latestEmail = orderLogs.find((l) => l.channel === 'email') || null;
+    const latestPush = orderLogs.find((l) => l.channel === 'push') || null;
+    const latestLog = orderLogs[0] || null;
+    const triggerKeys = new Set(
+      orderLogs.map((l) => l.payload?.triggerId || new Date(l.createdAt).toISOString().slice(0, 16))
+    );
+
+    items.push({
+      _id: order._id,
+      orderNumber: order.orderNumber,
+      deliveredAt,
+      daysSinceDelivery,
+      customer: {
+        _id: order.user?._id || null,
+        name: order.user?.name || order.addressSnapshot?.fullName || 'Customer',
+        email: order.user?.email || '',
+        mobile: order.user?.mobile || order.addressSnapshot?.mobile || '',
+        hasPushToken: (order.user?.fcmTokens || []).length > 0,
+      },
+      unratedItems: unratedItems.map((i) => ({
+        product: i.product,
+        name: i.name,
+        image: i.image,
+      })),
+      totalItems: (order.items || []).length,
+      ratedCount: (order.items || []).length - unratedItems.length,
+      reminderLog: latestLog
+        ? {
+            triggeredAt: latestLog.sentAt || latestLog.createdAt,
+            triggerCount: triggerKeys.size,
+            email: latestEmail
+              ? {
+                  status: latestEmail.status,
+                  sentAt: latestEmail.sentAt || latestEmail.createdAt,
+                  error: latestEmail.error || '',
+                }
+              : null,
+            push: latestPush
+              ? {
+                  status: latestPush.status,
+                  sentAt: latestPush.sentAt || latestPush.createdAt,
+                  error: latestPush.error || '',
+                }
+              : null,
+          }
+        : null,
+    });
+  }
+
+  return sendSuccess(res, { items, total: items.length });
+});
+
+async function sendRatingReminderCore({ orderId }, deps = {}) {
+  const OrderModel = deps.Order || Order;
+  const ReviewModel = deps.Review || Review;
+  const notifyFn = deps.notifyNow || notifyNow;
+
+  const order = await OrderModel.findOne(buildOrderRefFilter(orderId))
+    .populate('user', 'name mobile email isBlocked fcmTokens')
+    .lean();
+  if (!order) throw new ApiError(404, 'Order not found');
+  if (order.status !== 'delivered') {
+    throw new ApiError(400, 'Rating reminders can only be sent for delivered orders');
+  }
+
+  const existingReviews = await ReviewModel.find({
+    order: order._id,
+    source: 'customer',
+  })
+    .select('product')
+    .lean();
+  const ratedSet = new Set((existingReviews || []).map((r) => String(r.product)));
+  const unratedItems = (order.items || []).filter((i) => !ratedSet.has(String(i.product)));
+
+  if (unratedItems.length === 0) {
+    throw new ApiError(400, 'All items in this order have already been rated');
+  }
+
+  const triggerId = `admin-${Date.now()}-${Math.random().toString(36).slice(2, 7)}`;
+  const results = await notifyFn('RATING_REMINDER', {
+    order,
+    user: order.user,
+    unratedItems,
+    dedupeSuffix: triggerId,
+    emailDedupeKey: `${order._id}:RATING_REMINDER:${triggerId}:email`,
+    pushDedupeKey: `${order._id}:RATING_REMINDER:${triggerId}:push`,
+  });
+
+  return {
+    orderId: order._id,
+    orderNumber: order.orderNumber,
+    customerName: order.user?.name || order.addressSnapshot?.fullName || 'Customer',
+    triggeredAt: new Date(),
+    email: {
+      status: results?.email?.ok ? 'sent' : 'failed',
+      error: results?.email?.error || '',
+    },
+    push: {
+      status: results?.push?.ok ? 'sent' : 'failed',
+      error: results?.push?.error || '',
+    },
+  };
+}
+
+const sendRatingReminderForOrder = asyncHandler(async (req, res) => {
+  const result = await sendRatingReminderCore({ orderId: req.params.orderId });
+  const emailLabel = result.email.status === 'sent' ? 'Email sent' : `Email failed (${result.email.error || 'error'})`;
+  const pushLabel =
+    result.push.status === 'sent'
+      ? 'Notification received'
+      : `Notification failed (${result.push.error || 'not enabled'})`;
+  return sendSuccess(res, result, `${emailLabel} · ${pushLabel}`);
+});
+
 module.exports = {
   listAdminCustomers,
   getAdminCustomerDetail,
@@ -380,4 +560,7 @@ module.exports = {
   updateAdminReview,
   deleteAdminReview,
   bulkReviewAction,
+  listOverdueRatingReminders,
+  sendRatingReminderForOrder,
+  sendRatingReminderCore,
 };

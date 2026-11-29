@@ -60,6 +60,34 @@ function buildPushContent(event, payload) {
   const baseUrl = (siteConfig.clientCustomerUrl || 'http://localhost:5173').replace(/\/$/, '');
   const adminBaseUrl = (siteConfig.clientAdminUrl || 'http://localhost:5174').replace(/\/$/, '');
 
+  if (event === 'ORDER_STATUS_CHANGED' && payload.newStatus === 'delivered') {
+    return {
+      title: 'Order Delivered — Share Your Review',
+      body: `Order ${orderRef} has arrived! Tap to rate your products.`,
+      icon: `${baseUrl}/orgion-logo.png`,
+      badge: `${baseUrl}/orgion-favicon.png`,
+      data: {
+        orderId,
+        orderNumber: orderRef,
+        link: `/account/orders/${orderRef}#rate`,
+      },
+    };
+  }
+
+  if (event === 'RATING_REMINDER') {
+    return {
+      title: 'Reminder: Rate Your ORGION Products',
+      body: `How did you enjoy order ${orderRef}? Tap to share a quick rating.`,
+      icon: `${baseUrl}/orgion-logo.png`,
+      badge: `${baseUrl}/orgion-favicon.png`,
+      data: {
+        orderId,
+        orderNumber: orderRef,
+        link: `/account/orders/${orderRef}#rate`,
+      },
+    };
+  }
+
   if (event === 'TRACKING_UPDATED') {
     return {
       title: 'Your ORGION order is on its way',
@@ -340,6 +368,7 @@ async function notifyNow(event, payload, deps = {}) {
       refundAmount: payload.refundAmount,
       unratedItems: payload.unratedItems,
       weekNumber: payload.weekNumber,
+      triggerId: payload.dedupeSuffix,
     },
   });
 
@@ -363,7 +392,12 @@ async function notifyNow(event, payload, deps = {}) {
       event,
       channel: 'push',
       dedupeKey: pushDedupeKey,
-      payload: { event, trackingId: order.tracking?.trackingId },
+      payload: {
+        event,
+        newStatus: payload.newStatus,
+        trackingId: order.tracking?.trackingId,
+        triggerId: payload.dedupeSuffix,
+      },
     });
 
     if (pushLog) {

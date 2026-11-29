@@ -58,6 +58,8 @@ router.patch('/customers/:id/block', requireRole('admin'), crCtrl.toggleCustomer
 
 // Reviews
 router.get('/reviews', crCtrl.listAdminReviews);
+router.get('/reviews/rating-reminders', crCtrl.listOverdueRatingReminders);
+router.post('/reviews/rating-reminders/:orderId/send', crCtrl.sendRatingReminderForOrder);
 router.post('/reviews', crCtrl.createWhatsappReview);
 router.post('/reviews/bulk', crCtrl.bulkReviewAction);
 router.patch('/reviews/:id', crCtrl.updateAdminReview);

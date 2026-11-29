@@ -1,8 +1,9 @@
 import React, { useEffect, useState } from 'react';
-import { useSearchParams } from 'react-router-dom';
+import { Link, useSearchParams } from 'react-router-dom';
 import { useQuery, useQueryClient } from '@tanstack/react-query';
 import {
   BadgeCheck,
+  BellRing,
   CheckCircle2,
   Clock,
   Eye,
@@ -10,6 +11,7 @@ import {
   MessageCircle,
   Plus,
   Search,
+  Send,
   Star,
   Trash2,
   Upload,
@@ -17,11 +19,23 @@ import {
 } from 'lucide-react';
 import toast from 'react-hot-toast';
 import api, { getErrorMessage } from '../lib/api';
-import { formatDate, resolveImageUrl } from '../lib/format';
+import { formatDate, formatDateTime, resolveImageUrl } from '../lib/format';
 
 export default function AdminReviewsPage() {
   const [searchParams, setSearchParams] = useSearchParams();
   const queryClient = useQueryClient();
+  const activeTab = searchParams.get('tab') === 'reminders' ? 'reminders' : 'reviews';
+  const [sendingOrderId, setSendingOrderId] = useState(null);
+
+  const setActiveTab = (tab) => {
+    const next = new URLSearchParams(searchParams);
+    if (tab === 'reminders') {
+      next.set('tab', 'reminders');
+    } else {
+      next.delete('tab');
+    }
+    setSearchParams(next, { replace: true });
+  };
 
   const [filters, setFilters] = useState({
     source: '',
@@ -70,6 +84,29 @@ export default function AdminReviewsPage() {
       return res.data?.data;
     },
   });
+
+  const { data: remindersData, isLoading: remindersLoading } = useQuery({
+    queryKey: ['admin-rating-reminders'],
+    queryFn: async () => {
+      const res = await api.get('/v1/admin/reviews/rating-reminders');
+      return res.data?.data;
+    },
+  });
+
+  const overdueReminders = remindersData?.items || [];
+
+  const handleSendReminder = async (item) => {
+    setSendingOrderId(item._id);
+    try {
+      const res = await api.post(`/v1/admin/reviews/rating-reminders/${item._id}/send`);
+      toast.success(res.data?.message || 'Rating reminder triggered');
+      queryClient.invalidateQueries({ queryKey: ['admin-rating-reminders'] });
+    } catch (err) {
+      toast.error(getErrorMessage(err));
+    } finally {
+      setSendingOrderId(null);
+    }
+  };
 
   useEffect(() => {
     const addFor = searchParams.get('addFor');
@@ -232,6 +269,186 @@ export default function AdminReviewsPage() {
           <Plus size={15} /> Add WhatsApp Review
         </button>
       </div>
+
+      {/* Tabs: Reviews vs Overdue Rating Reminders (>7 days) */}
+      <div className="flex flex-wrap items-center gap-2 border-b border-border pb-2">
+        <button
+          type="button"
+          onClick={() => setActiveTab('reviews')}
+          className={`inline-flex items-center gap-2 rounded-xl px-3.5 py-2 text-xs sm:text-sm font-medium transition ${
+            activeTab === 'reviews'
+              ? 'bg-primary text-white'
+              : 'bg-surface border border-border text-text-muted hover:text-text'
+          }`}
+        >
+          <span>All Reviews</span>
+          {pendingCount > 0 && (
+            <span
+              className={`rounded-full px-2 py-0.5 text-[10.5px] font-semibold ${
+                activeTab === 'reviews' ? 'bg-white/20 text-white' : 'bg-amber-100 text-amber-800'
+              }`}
+            >
+              {pendingCount} pending
+            </span>
+          )}
+        </button>
+
+        <button
+          type="button"
+          onClick={() => setActiveTab('reminders')}
+          className={`inline-flex items-center gap-2 rounded-xl px-3.5 py-2 text-xs sm:text-sm font-medium transition ${
+            activeTab === 'reminders'
+              ? 'bg-primary text-white'
+              : 'bg-surface border border-border text-text-muted hover:text-text'
+          }`}
+        >
+          <BellRing size={14} />
+          <span>Rating Reminders (7+ Days)</span>
+          {overdueReminders.length > 0 && (
+            <span
+              className={`rounded-full px-2 py-0.5 text-[10.5px] font-semibold ${
+                activeTab === 'reminders' ? 'bg-white/20 text-white' : 'bg-primary-soft text-primary-dark'
+              }`}
+            >
+              {overdueReminders.length}
+            </span>
+          )}
+        </button>
+      </div>
+
+      {activeTab === 'reminders' ? (
+        <div className="space-y-3">
+          <div className="admin-card px-4 py-3 text-xs sm:text-sm text-text-muted">
+            Delivered orders with unrated products more than <strong>7 days</strong> after delivery. Clicking{' '}
+            <strong>Send Reminder</strong> triggers both Email and Push Notification together and logs delivery status on one line per customer.
+          </div>
+
+          <div className="admin-card overflow-hidden">
+            <div className="overflow-x-auto">
+              <table className="w-full text-left text-xs sm:text-sm">
+                <thead className="bg-surface-muted border-b border-border text-[10.5px] sm:text-[11px] uppercase tracking-wider text-text-muted">
+                  <tr>
+                    <th className="px-3 sm:px-4 py-2.5 sm:py-3">Customer & Order</th>
+                    <th className="px-3 sm:px-4 py-2.5 sm:py-3">Unrated Products</th>
+                    <th className="px-3 sm:px-4 py-2.5 sm:py-3">Reminder Log (Email & Notification)</th>
+                    <th className="px-3 sm:px-4 py-2.5 sm:py-3 text-right">Trigger</th>
+                  </tr>
+                </thead>
+                <tbody className="divide-y divide-border">
+                  {remindersLoading ? (
+                    <tr>
+                      <td colSpan={4} className="px-4 py-8 text-center text-text-muted">
+                        Loading unrated delivered orders...
+                      </td>
+                    </tr>
+                  ) : overdueReminders.length === 0 ? (
+                    <tr>
+                      <td colSpan={4} className="px-4 py-8 text-center text-text-muted">
+                        No delivered orders are unrated past 7 days.
+                      </td>
+                    </tr>
+                  ) : (
+                    overdueReminders.map((item) => {
+                      const log = item.reminderLog;
+                      const emailOk = log?.email?.status === 'sent';
+                      const pushOk = log?.push?.status === 'sent';
+                      const fullLogTitle = log
+                        ? `Triggered: ${formatDateTime(log.triggeredAt)} | Email: ${
+                            emailOk ? 'Sent' : `Failed (${log.email?.error || 'error'})`
+                          } | Notification: ${
+                            pushOk ? 'Received' : `Failed (${log.push?.error || 'not enabled'})`
+                          }`
+                        : 'Not triggered yet';
+
+                      return (
+                        <tr key={item._id} className="hover:bg-surface-muted/50">
+                          <td className="px-3 sm:px-4 py-3 align-middle">
+                            <div className="flex flex-wrap items-center gap-1.5">
+                              <Link
+                                to={`/orders/${item.orderNumber}`}
+                                className="font-semibold text-primary hover:underline"
+                              >
+                                {item.orderNumber}
+                              </Link>
+                              <span className="rounded-full bg-amber-100 px-2 py-0.5 text-[10px] font-medium text-amber-800">
+                                {item.daysSinceDelivery}d ago
+                              </span>
+                            </div>
+                            <p className="text-xs font-medium text-text mt-0.5">{item.customer.name}</p>
+                            <p className="text-[11px] text-text-muted">
+                              {item.customer.email || 'No email'} · {item.customer.mobile}
+                            </p>
+                          </td>
+                          <td className="px-3 sm:px-4 py-3 align-middle max-w-xs">
+                            <p className="text-xs text-text line-clamp-2">
+                              {item.unratedItems.map((u) => u.name).join(', ')}
+                            </p>
+                            <p className="text-[11px] text-text-muted mt-0.5">
+                              Delivered {formatDate(item.deliveredAt)}
+                              {item.ratedCount > 0 ? ` · ${item.ratedCount}/${item.totalItems} rated` : ''}
+                            </p>
+                          </td>
+                          <td className="px-3 sm:px-4 py-3 align-middle">
+                            {!log ? (
+                              <span className="text-xs text-text-muted whitespace-nowrap">
+                                Not triggered yet
+                              </span>
+                            ) : (
+                              <div
+                                title={fullLogTitle}
+                                className="flex items-center gap-2 whitespace-nowrap text-[11px] max-w-[420px] overflow-hidden"
+                              >
+                                <span className="text-text-muted shrink-0">
+                                  {formatDateTime(log.triggeredAt)}
+                                </span>
+                                <span className="text-text-muted">·</span>
+                                <span
+                                  className={`font-medium shrink-0 ${
+                                    emailOk ? 'text-status-success' : 'text-status-danger'
+                                  }`}
+                                >
+                                  Email: {emailOk ? 'Sent ✓' : 'Failed ✕'}
+                                </span>
+                                <span className="text-text-muted">·</span>
+                                <span
+                                  className={`font-medium truncate ${
+                                    pushOk ? 'text-status-success' : 'text-status-danger'
+                                  }`}
+                                >
+                                  Notification:{' '}
+                                  {pushOk
+                                    ? 'Received ✓'
+                                    : `Failed (${log.push?.error || 'Not enabled'})`}
+                                </span>
+                              </div>
+                            )}
+                          </td>
+                          <td className="px-3 sm:px-4 py-3 align-middle text-right">
+                            <button
+                              type="button"
+                              disabled={sendingOrderId === item._id}
+                              onClick={() => handleSendReminder(item)}
+                              className="btn-primary min-h-[32px] px-3 text-xs whitespace-nowrap"
+                            >
+                              <Send size={13} />
+                              {sendingOrderId === item._id
+                                ? 'Sending...'
+                                : log
+                                  ? 'Resend Reminder'
+                                  : 'Send Reminder'}
+                            </button>
+                          </td>
+                        </tr>
+                      );
+                    })
+                  )}
+                </tbody>
+              </table>
+            </div>
+          </div>
+        </div>
+      ) : (
+        <>
 
       {pendingCount > 0 && filters.status !== 'pending' && (
         <div className="admin-card px-4 py-3 flex flex-wrap items-center justify-between gap-3 bg-amber-50 border-amber-200">
@@ -527,6 +744,8 @@ export default function AdminReviewsPage() {
             </button>
           ))}
         </div>
+      )}
+        </>
       )}
 
       {/* Add / Edit Review Modal */}

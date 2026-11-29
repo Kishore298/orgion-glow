@@ -300,13 +300,13 @@ function ratingReminderTemplate({ order, customerName, unratedItems = [], weekNu
       </table>
     </div>
     <p style="margin:0;font-size:12px;color:#6B6B66;">
-      Once you submit your rating on the order page, we will stop sending these weekly reminders.
+      Thank you for helping our herbal community with your honest feedback!
     </p>
   `;
 
   const text = [
     `Namaste ${customerName || order.addressSnapshot?.fullName || 'Friend'},`,
-    `We'd love your rating for your ORGION order ${order.orderNumber} (week ${weekNumber} reminder):`,
+    `We'd love your rating for your ORGION order ${order.orderNumber}:`,
     ...itemsToShow.map((i) => `- ${i.name}`),
     `Rate now: ${rateUrl}`,
   ].join('\n');

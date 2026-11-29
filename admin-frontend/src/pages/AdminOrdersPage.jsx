@@ -1,7 +1,7 @@
 import React, { useState } from 'react';
 import { Link, useNavigate } from 'react-router-dom';
 import { useQuery, useQueryClient } from '@tanstack/react-query';
-import { Download, Search, AlertTriangle, Truck, Printer } from 'lucide-react';
+import { BellRing, Download, Search, AlertTriangle, Truck, Printer } from 'lucide-react';
 import toast from 'react-hot-toast';
 import api, { getErrorMessage } from '../lib/api';
 import { formatDate, formatINR } from '../lib/format';
@@ -130,9 +130,14 @@ export default function AdminOrdersPage() {
           <span className="label-micro">Fulfilment</span>
           <h1 className="mt-0.5 font-serif text-xl sm:text-2xl font-semibold text-primary-dark">Orders</h1>
         </div>
-        <button type="button" onClick={handleExportCsv} className="btn-ghost text-xs">
-          <Download size={14} /> Export CSV
-        </button>
+        <div className="flex flex-wrap items-center gap-2">
+          <Link to="/reviews?tab=reminders" className="btn-ghost text-xs">
+            <BellRing size={14} /> Rating Reminders (7+ Days)
+          </Link>
+          <button type="button" onClick={handleExportCsv} className="btn-ghost text-xs">
+            <Download size={14} /> Export CSV
+          </button>
+        </div>
       </div>
 
       {/* Filters */}
