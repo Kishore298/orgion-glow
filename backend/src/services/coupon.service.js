@@ -208,6 +208,106 @@ async function validateCouponForCart({ code, userId, items = [] }, deps = {}) {
 }
 
 /**
+ * Lists coupons visible to the current customer at checkout.
+ * Excludes inactive, expired, not-yet-started, total-limit-reached, and per-user-limit-reached coupons.
+ * Marks remaining coupons as eligible (with discount) or ineligible (with amount needed).
+ */
+async function listAvailableCouponsForCart({ userId, items = [] }, deps = {}) {
+  if (!userId) {
+    throw new ApiError(401, 'Please sign in to view coupons');
+  }
+
+  const CouponModel = deps.Coupon || Coupon;
+  const CouponUsageModel = deps.CouponUsage || CouponUsage;
+  const now = deps.now || new Date();
+
+  let subtotal = 0;
+  if (Array.isArray(items) && items.length > 0) {
+    const computed = await computeCartSubtotalFromItems(items, deps);
+    subtotal = computed.subtotal;
+  } else if (typeof deps.subtotal === 'number') {
+    subtotal = roundMoney(deps.subtotal);
+  }
+
+  // Fetch potentially active, started, non-expired coupons
+  const candidates = await CouponModel.find({
+    isActive: true,
+    $and: [
+      { $or: [{ startDate: null }, { startDate: { $exists: false } }, { startDate: { $lte: now } }] },
+      { $or: [{ expiryDate: null }, { expiryDate: { $exists: false } }, { expiryDate: { $gte: now } }] },
+    ],
+  })
+    .sort({ createdAt: -1 })
+    .lean();
+
+  if (!candidates || candidates.length === 0) {
+    return { subtotal, coupons: [] };
+  }
+
+  const couponIds = candidates.map((c) => c._id);
+  const userUsageRows = await CouponUsageModel.aggregate([
+    {
+      $match: {
+        user: userId,
+        status: 'used',
+        coupon: { $in: couponIds },
+      },
+    },
+    {
+      $group: {
+        _id: '$coupon',
+        count: { $sum: 1 },
+      },
+    },
+  ]);
+
+  const userUsageMap = new Map((userUsageRows || []).map((r) => [String(r._id), Number(r.count || 0)]));
+
+  const available = [];
+  for (const c of candidates) {
+    // Double-check lifecycle bounds in JS too (helps unit tests with mocked Coupon.find)
+    if (!c.isActive) continue;
+    if (c.startDate && new Date(c.startDate) > now) continue;
+    if (c.expiryDate && new Date(c.expiryDate) < now) continue;
+    if (c.maxTotalUsage != null && Number(c.usedCount || 0) >= Number(c.maxTotalUsage)) continue;
+
+    const userUsedCount = userUsageMap.get(String(c._id)) || 0;
+    if (c.perUserLimit != null && userUsedCount >= Number(c.perUserLimit)) continue;
+
+    const minOrderValue = c.minOrderValue != null ? Number(c.minOrderValue) : null;
+    const isMinMet = minOrderValue == null || subtotal >= minOrderValue;
+    const amountNeeded = isMinMet ? 0 : roundMoney(minOrderValue - subtotal);
+    const discountAmount = isMinMet ? calculateCouponDiscount(c, subtotal) : 0;
+
+    available.push({
+      _id: c._id,
+      code: c.code,
+      description: c.description || '',
+      discountType: c.discountType,
+      discountValue: c.discountValue,
+      maxDiscountCap: c.maxDiscountCap,
+      minOrderValue,
+      expiryDate: c.expiryDate || null,
+      eligible: isMinMet,
+      amountNeeded,
+      discountAmount,
+      ineligibleReason: isMinMet
+        ? ''
+        : `Add ₹${formatInrShort(amountNeeded)} more worth of items to apply this coupon`,
+    });
+  }
+
+  // Show eligible coupons first (highest savings first), then ineligible ones (closest to threshold first)
+  available.sort((a, b) => {
+    if (a.eligible !== b.eligible) return a.eligible ? -1 : 1;
+    if (a.eligible) return b.discountAmount - a.discountAmount;
+    return a.amountNeeded - b.amountNeeded;
+  });
+
+  return { subtotal, coupons: available };
+}
+
+/**
  * Atomically records coupon usage when an order is paid/placed.
  * Guarantees two concurrent buyers cannot both consume the final use.
  */
@@ -337,6 +437,7 @@ module.exports = {
   computeCouponStatus,
   calculateCouponDiscount,
   validateCouponForCart,
+  listAvailableCouponsForCart,
   consumeCouponForOrder,
   releaseCouponUsageForOrder,
 };

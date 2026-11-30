@@ -82,6 +82,18 @@ const couponValidateSchema = z.object({
     .min(1, 'Your bag is empty'),
 });
 
+const couponAvailableSchema = z.object({
+  cart: z
+    .array(
+      z.object({
+        productId: z.string().min(1),
+        qty: z.number().int().min(1).max(20),
+      })
+    )
+    .optional()
+    .default([]),
+});
+
 const verifyPaymentSchema = z.object({
   razorpay_order_id: z.string().min(1),
   razorpay_payment_id: z.string().min(1),
@@ -112,6 +124,7 @@ module.exports = {
   cartItemSchema,
   checkoutSchema,
   couponValidateSchema,
+  couponAvailableSchema,
   verifyPaymentSchema,
   customerReviewSchema,
   contactSchema,

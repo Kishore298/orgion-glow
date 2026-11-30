@@ -2,7 +2,7 @@ const express = require('express');
 const couponController = require('../controllers/coupon.controller');
 const { authenticate } = require('../middleware/auth.middleware');
 const { validate } = require('../middleware/validate.middleware');
-const { couponValidateSchema } = require('../validators/schemas');
+const { couponValidateSchema, couponAvailableSchema } = require('../validators/schemas');
 const { ApiError } = require('../utils/apiResponse');
 
 const router = express.Router();
@@ -15,6 +15,13 @@ function authenticateForCoupon(req, res, next) {
     return next(err);
   });
 }
+
+router.post(
+  '/available',
+  authenticateForCoupon,
+  validate(couponAvailableSchema),
+  couponController.listCustomerAvailableCoupons
+);
 
 router.post(
   '/validate',

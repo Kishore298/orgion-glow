@@ -634,6 +634,98 @@ describe('ORGION Core Business Rules & Integrations', () => {
       assert.equal(ok.finalProductTotal, 900);
     });
 
+    it('lists available coupons for checkout, hides expired/exhausted/user-used ones, and flags minOrderValue shortfall', async () => {
+      const { listAvailableCouponsForCart } = require('../src/services/coupon.service');
+      const now = new Date('2026-11-30T12:00:00Z');
+      const allCoupons = [
+        {
+          _id: 'c_eligible',
+          code: 'GLOW10',
+          discountType: 'percentage',
+          discountValue: 10,
+          maxDiscountCap: 150,
+          minOrderValue: 300,
+          perUserLimit: 1,
+          maxTotalUsage: 5,
+          usedCount: 2,
+          isActive: true,
+        },
+        {
+          _id: 'c_shortfall',
+          code: 'SAVE100',
+          discountType: 'flat',
+          discountValue: 100,
+          minOrderValue: 600,
+          perUserLimit: 1,
+          maxTotalUsage: 10,
+          usedCount: 0,
+          isActive: true,
+        },
+        {
+          _id: 'c_expired',
+          code: 'OLD20',
+          discountType: 'flat',
+          discountValue: 50,
+          expiryDate: '2026-11-29T00:00:00Z',
+          isActive: true,
+        },
+        {
+          _id: 'c_total_used_up',
+          code: 'MAXED',
+          discountType: 'flat',
+          discountValue: 50,
+          maxTotalUsage: 3,
+          usedCount: 3,
+          isActive: true,
+        },
+        {
+          _id: 'c_user_used_up',
+          code: 'ONCE',
+          discountType: 'flat',
+          discountValue: 50,
+          perUserLimit: 1,
+          isActive: true,
+        },
+        {
+          _id: 'c_inactive',
+          code: 'OFF10',
+          discountType: 'flat',
+          discountValue: 50,
+          isActive: false,
+        },
+      ];
+
+      const FakeCoupon = {
+        find: () => ({
+          sort: () => ({
+            lean: async () => allCoupons,
+          }),
+        }),
+      };
+      const FakeUsage = {
+        aggregate: async () => [{ _id: 'c_user_used_up', count: 1 }],
+      };
+
+      const res = await listAvailableCouponsForCart(
+        { userId: 'u_1', items: [{ productId: 'p1', qty: 1 }] },
+        { subtotal: 450, Coupon: FakeCoupon, CouponUsage: FakeUsage, now }
+      );
+
+      assert.equal(res.subtotal, 450);
+      assert.equal(res.coupons.length, 2);
+      assert.equal(res.coupons[0].code, 'GLOW10');
+      assert.equal(res.coupons[0].eligible, true);
+      assert.equal(res.coupons[0].discountAmount, 45);
+
+      assert.equal(res.coupons[1].code, 'SAVE100');
+      assert.equal(res.coupons[1].eligible, false);
+      assert.equal(res.coupons[1].amountNeeded, 150);
+      assert.equal(
+        res.coupons[1].ineligibleReason,
+        'Add ₹150 more worth of items to apply this coupon'
+      );
+    });
+
     it('prevents concurrent over-usage, auto-disables at max limit, and releases on cancel/refund', async () => {
       const couponState = {
         _id: 'c1',
