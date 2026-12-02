@@ -12,7 +12,7 @@ const { apiLimiter } = require('./middleware/rateLimit.middleware');
 const { notFoundHandler, errorHandler } = require('./middleware/error.middleware');
 const Product = require('./models/Product');
 const Category = require('./models/Category');
-const { siteConfig } = require('./config/site.config');
+const { getPrimaryCustomerUrl } = require('./config/site.config');
 
 const authRoutes = require('./routes/auth.routes');
 const addressRoutes = require('./routes/address.routes');
@@ -92,7 +92,7 @@ app.get('/api/v1/health', (req, res) => {
 // Dynamic XML sitemap for SEO
 app.get('/sitemap.xml', async (req, res) => {
   try {
-    const base = siteConfig.clientCustomerUrl.replace(/\/$/, '');
+    const base = getPrimaryCustomerUrl();
     const [products, categories] = await Promise.all([
       Product.find({ status: 'active' }).select('slug updatedAt').lean(),
       Category.find({ isActive: true }).select('slug updatedAt').lean(),

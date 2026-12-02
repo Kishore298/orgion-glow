@@ -120,7 +120,12 @@ api.interceptors.response.use(
 );
 
 export function getErrorMessage(err, fallback = 'Something went wrong') {
-  return err?.response?.data?.message || err?.message || fallback;
+  const raw = err?.response?.data?.message || err?.message;
+  if (!raw) return fallback;
+  if (/^Invalid input:\s*expected\s+/i.test(raw)) {
+    return 'Invalid request details. Please check your input or refresh the page and try again.';
+  }
+  return raw;
 }
 
 export default api;

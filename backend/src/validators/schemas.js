@@ -16,7 +16,7 @@ const loginSchema = z.object({
 });
 
 const updateProfileSchema = z.object({
-  name: z.string().trim().min(2).max(80).optional(),
+  name: z.string().trim().min(2, 'Name must be at least 2 characters').max(80).optional(),
   email: z.string().trim().email('Enter a valid email address').toLowerCase().optional(),
 });
 
@@ -48,23 +48,23 @@ const addressSchema = z.object({
 });
 
 const cartItemSchema = z.object({
-  productId: z.string().min(1),
-  qty: z.number().int().min(1).max(20),
+  productId: z.string().min(1, 'Product is required'),
+  qty: z.number().int().min(1, 'Quantity must be at least 1').max(20, 'Maximum quantity per item is 20'),
 });
 
 const checkoutSchema = z.object({
   cartItems: z
     .array(
       z.object({
-        productId: z.string().min(1),
-        qty: z.number().int().min(1).max(20),
+        productId: z.string().min(1, 'Product is required'),
+        qty: z.number().int().min(1, 'Quantity must be at least 1').max(20, 'Maximum quantity per item is 20'),
       })
     )
     .min(1, 'Your bag is empty'),
   addressId: z.string().optional(),
   address: addressSchema.optional(),
   saveAddress: z.boolean().optional().default(true),
-  email: z.string().trim().email().optional(),
+  email: z.string().trim().email('Enter a valid email address').optional(),
   coupon_code: z.string().trim().max(30).optional(),
   couponCode: z.string().trim().max(30).optional(),
 });
@@ -74,8 +74,8 @@ const couponValidateSchema = z.object({
   cart: z
     .array(
       z.object({
-        productId: z.string().min(1),
-        qty: z.number().int().min(1).max(20),
+        productId: z.string().min(1, 'Product is required'),
+        qty: z.number().int().min(1, 'Quantity must be at least 1').max(20, 'Maximum quantity per item is 20'),
       })
     )
     .min(1, 'Your bag is empty'),
@@ -85,8 +85,8 @@ const couponAvailableSchema = z.object({
   cart: z
     .array(
       z.object({
-        productId: z.string().min(1),
-        qty: z.number().int().min(1).max(20),
+        productId: z.string().min(1, 'Product is required'),
+        qty: z.number().int().min(1, 'Quantity must be at least 1').max(20, 'Maximum quantity per item is 20'),
       })
     )
     .optional()
@@ -94,13 +94,13 @@ const couponAvailableSchema = z.object({
 });
 
 const verifyPaymentSchema = z.object({
-  razorpay_order_id: z.string().min(1),
-  razorpay_payment_id: z.string().min(1),
-  razorpay_signature: z.string().min(1),
+  razorpay_order_id: z.string().min(1, 'Payment order ID is required'),
+  razorpay_payment_id: z.string().min(1, 'Payment ID is required'),
+  razorpay_signature: z.string().min(1, 'Payment signature is required'),
 });
 
 const customerReviewSchema = z.object({
-  rating: z.number().int().min(1).max(5),
+  rating: z.number().int().min(1, 'Please select a rating between 1 and 5').max(5, 'Rating cannot exceed 5'),
   comment: z.string().trim().max(500, 'Comment cannot exceed 500 characters').optional().default(''),
 });
 
