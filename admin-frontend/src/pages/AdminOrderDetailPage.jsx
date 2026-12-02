@@ -74,7 +74,11 @@ export default function AdminOrderDetailPage() {
     return <div className="p-6 text-sm text-text-muted">Loading order details...</div>;
   }
 
-  const invalidate = () => queryClient.invalidateQueries({ queryKey: ['admin-order', id] });
+  const invalidate = () => {
+    queryClient.invalidateQueries({ queryKey: ['admin-order', id] });
+    queryClient.invalidateQueries({ queryKey: ['admin-orders'] });
+    queryClient.invalidateQueries({ queryKey: ['admin-dashboard'] });
+  };
 
   const handleSaveTracking = async (e) => {
     e.preventDefault();

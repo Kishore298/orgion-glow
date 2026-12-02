@@ -29,6 +29,7 @@ export default function CustomersPage() {
     try {
       await api.patch(`/v1/admin/customers/${cust._id}/block`, { isBlocked: !cust.isBlocked });
       queryClient.invalidateQueries({ queryKey: ['admin-customers'] });
+      queryClient.invalidateQueries({ queryKey: ['admin-customer', cust._id] });
       toast.success(cust.isBlocked ? 'Customer unblocked' : 'Customer blocked');
     } catch (err) {
       toast.error(getErrorMessage(err));

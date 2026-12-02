@@ -46,6 +46,8 @@ export default function ProductEditorPage() {
   const { data: existingProduct } = useQuery({
     queryKey: ['admin-product', id],
     enabled: !isNew,
+    staleTime: 0,
+    refetchOnMount: 'always',
     queryFn: async () => {
       const res = await api.get(`/v1/admin/products/${id}`);
       return res.data?.data;
@@ -175,14 +177,23 @@ export default function ProductEditorPage() {
         status: form.status,
       };
 
+      let savedProduct = null;
       if (isNew) {
-        await api.post('/v1/admin/products', payload);
+        const res = await api.post('/v1/admin/products', payload);
+        savedProduct = res.data?.data;
         toast.success('Product created');
       } else {
-        await api.patch(`/v1/admin/products/${id}`, payload);
+        const res = await api.patch(`/v1/admin/products/${id}`, payload);
+        savedProduct = res.data?.data;
+        if (savedProduct) {
+          queryClient.setQueryData(['admin-product', id], savedProduct);
+        }
         toast.success('Product updated');
       }
-      queryClient.invalidateQueries({ queryKey: ['admin-products'] });
+      await Promise.all([
+        queryClient.invalidateQueries({ queryKey: ['admin-products'] }),
+        queryClient.invalidateQueries({ queryKey: ['admin-product'] }),
+      ]);
       navigate('/products');
     } catch (err) {
       toast.error(getErrorMessage(err));
@@ -425,7 +436,7 @@ export default function ProductEditorPage() {
               <label className="label-micro block mb-1.5">Status</label>
               <select
                 value={form.status}
-                onChange={(e) => setForm({ ...form, status: e.target.value })}
+                onChange={(e) => setForm((f) => ({ ...f, status: e.target.value }))}
                 className="input-field"
               >
                 <option value="active">Active</option>
@@ -438,7 +449,7 @@ export default function ProductEditorPage() {
               <input
                 type="checkbox"
                 checked={form.inStock}
-                onChange={(e) => setForm({ ...form, inStock: e.target.checked })}
+                onChange={(e) => setForm((f) => ({ ...f, inStock: e.target.checked }))}
                 className="h-4 w-4 text-primary"
               />
             </label>
@@ -448,7 +459,7 @@ export default function ProductEditorPage() {
               <input
                 type="checkbox"
                 checked={form.isBestseller}
-                onChange={(e) => setForm({ ...form, isBestseller: e.target.checked })}
+                onChange={(e) => setForm((f) => ({ ...f, isBestseller: e.target.checked }))}
                 className="h-4 w-4 text-primary"
               />
             </label>
@@ -458,7 +469,7 @@ export default function ProductEditorPage() {
               <input
                 type="checkbox"
                 checked={form.isFeatured}
-                onChange={(e) => setForm({ ...form, isFeatured: e.target.checked })}
+                onChange={(e) => setForm((f) => ({ ...f, isFeatured: e.target.checked }))}
                 className="h-4 w-4 text-primary"
               />
             </label>

@@ -125,6 +125,7 @@ const listAdminProducts = asyncHandler(async (req, res) => {
 });
 
 const getAdminProduct = asyncHandler(async (req, res) => {
+  res.set('Cache-Control', 'no-store');
   const ref = req.params.id;
   const query = /^[0-9a-fA-F]{24}$/.test(String(ref)) ? { _id: ref } : { slug: ref };
   const product = await Product.findOne(query)

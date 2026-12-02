@@ -95,6 +95,7 @@ export default function AdminOrdersPage() {
       await api.patch(`/v1/admin/orders/${order.orderNumber}/status`, { status: newStatus });
       toast.success(`${order.orderNumber} updated to ${newStatus.replace(/_/g, ' ')}`);
       queryClient.invalidateQueries({ queryKey: ['admin-orders'] });
+      queryClient.invalidateQueries({ queryKey: ['admin-order'] });
       queryClient.invalidateQueries({ queryKey: ['admin-dashboard'] });
     } catch (err) {
       toast.error(getErrorMessage(err));

@@ -288,7 +288,7 @@ export default function CategoriesPage() {
                   <input
                     type="checkbox"
                     checked={form.isActive}
-                    onChange={(e) => setForm({ ...form, isActive: e.target.checked })}
+                    onChange={(e) => setForm((f) => ({ ...f, isActive: e.target.checked }))}
                     className="h-4 w-4 rounded text-primary"
                   />
                   <span>Active</span>
@@ -297,7 +297,7 @@ export default function CategoriesPage() {
                   <input
                     type="checkbox"
                     checked={form.isFeatured}
-                    onChange={(e) => setForm({ ...form, isFeatured: e.target.checked })}
+                    onChange={(e) => setForm((f) => ({ ...f, isFeatured: e.target.checked }))}
                     className="h-4 w-4 rounded text-primary"
                   />
                   <span>Featured on Home</span>

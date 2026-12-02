@@ -39,6 +39,7 @@ export default function ProductsPage() {
     try {
       await api.patch(`/v1/admin/products/${prod._id}/stock`, { inStock: !prod.inStock });
       queryClient.invalidateQueries({ queryKey: ['admin-products'] });
+      queryClient.invalidateQueries({ queryKey: ['admin-product', prod._id] });
       toast.success(`${prod.name} marked ${!prod.inStock ? 'In Stock' : 'Out of Stock'}`);
     } catch (err) {
       toast.error(getErrorMessage(err));
@@ -50,6 +51,7 @@ export default function ProductsPage() {
     try {
       await api.delete(`/v1/admin/products/${prod._id}`);
       queryClient.invalidateQueries({ queryKey: ['admin-products'] });
+      queryClient.invalidateQueries({ queryKey: ['admin-product', prod._id] });
       toast.success('Product deleted');
     } catch (err) {
       toast.error(getErrorMessage(err));
