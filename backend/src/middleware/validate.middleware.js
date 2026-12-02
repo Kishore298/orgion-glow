@@ -8,7 +8,11 @@ const FIELD_LABELS = {
   password: 'Password',
   currentPassword: 'Current password',
   newPassword: 'New password',
-  token: 'Reset token',
+  token: 'Token',
+  addressId: 'Address',
+  saveAddress: 'Save address',
+  type: 'Address type',
+  isDefault: 'Default address',
   line1: 'Address line 1',
   line2: 'Address line 2',
   landmark: 'Landmark',
@@ -19,6 +23,7 @@ const FIELD_LABELS = {
   qty: 'Quantity',
   cartItems: 'Cart items',
   cart: 'Cart items',
+  items: 'Items',
   code: 'Coupon code',
   couponCode: 'Coupon code',
   coupon_code: 'Coupon code',
@@ -49,18 +54,31 @@ function formatFieldLabel(pathSegments) {
 
 function formatZodIssueMessage(issue) {
   const msg = String(issue?.message || '').trim();
-  const isRawZodInput =
-    issue?.code === 'invalid_type' ||
-    /^Invalid input:/i.test(msg) ||
-    /^Invalid enum value/i.test(msg);
+  const isRawZodMessage =
+    /^(Invalid (input|option|enum)|Too (small|big)):?/i.test(msg) ||
+    ['invalid_type', 'invalid_value', 'invalid_enum_value', 'too_small', 'too_big'].includes(
+      issue?.code
+    ) && /^((Invalid|Too) )/i.test(msg);
 
-  if (msg && !isRawZodInput) {
+  if (msg && !isRawZodMessage) {
     return msg;
   }
 
   const label = formatFieldLabel(issue?.path);
-  if (/received\s+(undefined|null)/i.test(msg) || issue?.received === 'undefined' || issue?.received === 'null') {
+  if (
+    /received\s+(undefined|null)/i.test(msg) ||
+    issue?.received === 'undefined' ||
+    issue?.received === 'null'
+  ) {
     return `${label} is required`;
+  }
+  if (issue?.code === 'too_small' && issue?.minimum !== undefined) {
+    const unit = issue.origin === 'string' ? ' characters' : issue.origin === 'array' ? ' item(s)' : '';
+    return `${label} must be at least ${issue.minimum}${unit}`;
+  }
+  if (issue?.code === 'too_big' && issue?.maximum !== undefined) {
+    const unit = issue.origin === 'string' ? ' characters' : issue.origin === 'array' ? ' item(s)' : '';
+    return `${label} cannot exceed ${issue.maximum}${unit}`;
   }
   if (issue?.code === 'invalid_value' || issue?.code === 'invalid_enum_value') {
     return `Please select a valid ${label.toLowerCase()}`;

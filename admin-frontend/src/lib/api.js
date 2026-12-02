@@ -125,9 +125,24 @@ api.interceptors.response.use(
 );
 
 export function getErrorMessage(err, fallback = 'Action failed') {
-  const raw = err?.response?.data?.message || err?.message;
+  const data = err?.response?.data;
+  const raw = data?.message || err?.message;
   if (!raw) return fallback;
-  if (/^Invalid input:\s*expected\s+/i.test(raw)) {
+  if (/^(Invalid (input|option):|Too (small|big):)/i.test(raw)) {
+    const firstPath = data?.details?.[0]?.path;
+    if (firstPath) {
+      const label = firstPath
+        .split('.')
+        .pop()
+        .replace(/([a-z])([A-Z])/g, '$1 $2')
+        .replace(/[_-]+/g, ' ')
+        .trim();
+      const titled = label ? label.charAt(0).toUpperCase() + label.slice(1).toLowerCase() : 'Input';
+      if (/received\s+(undefined|null)/i.test(raw)) {
+        return `${titled} is required`;
+      }
+      return `Please enter a valid ${label.toLowerCase()}`;
+    }
     return 'Invalid request details. Please check your input or refresh the page and try again.';
   }
   return raw;

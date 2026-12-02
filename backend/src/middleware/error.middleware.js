@@ -1,4 +1,5 @@
 const env = require('../config/env');
+const { formatZodIssueMessage } = require('./validate.middleware');
 
 function notFoundHandler(req, res) {
   res.status(404).json({
@@ -21,6 +22,15 @@ function errorHandler(err, req, res, next) {
     message = fields.length
       ? `Duplicate value for ${fields.join(', ')}`
       : 'Duplicate record already exists';
+  } else if (err.name === 'ZodError') {
+    statusCode = 400;
+    const issues = Array.isArray(err.issues) ? err.issues : [];
+    const formatted = issues.map((issue) => ({
+      path: Array.isArray(issue.path) ? issue.path.join('.') : '',
+      message: formatZodIssueMessage(issue),
+    }));
+    message = formatted[0]?.message || 'Validation failed';
+    details = formatted;
   } else if (err.name === 'ValidationError') {
     statusCode = 400;
     const errs = Object.values(err.errors || {}).map((e) => e.message);
