@@ -3,7 +3,7 @@ const nodemailer = require('nodemailer');
 const NotificationLog = require('../models/NotificationLog');
 const User = require('../models/User');
 const env = require('../config/env');
-const { getPrimaryCustomerUrl } = require('../config/site.config');
+const { getPrimaryCustomerUrl, getPrimaryAdminUrl } = require('../config/site.config');
 const { formatINR } = require('../utils/currency');
 const { getFirebaseMessaging } = require('../config/firebase');
 const { BRAND_LOGO_CID, BRAND_LOGO_PATH } = require('../templates/email/layout');
@@ -91,18 +91,86 @@ function buildPushContent(event, payload) {
   const orderRef = order.orderNumber || orderId;
   const trackingId = order.tracking?.trackingId || '';
   const baseUrl = getPrimaryCustomerUrl();
-  const adminBaseUrl = (siteConfig.clientAdminUrl || 'http://localhost:5174').replace(/\/$/, '');
+  const adminBaseUrl = getPrimaryAdminUrl();
 
-  if (event === 'ORDER_STATUS_CHANGED' && payload.newStatus === 'delivered') {
+  if (event === 'ORDER_CONFIRMED') {
     return {
-      title: 'Order Delivered — Share Your Review',
-      body: `Order ${orderRef} has arrived! Tap to rate your products.`,
+      title: `Order Confirmed — ${orderRef}`,
+      body: `Thank you! Your order (${formatINR(order.total)}) is confirmed and will be packed shortly.`,
       icon: `${baseUrl}/orgion-logo.png`,
       badge: `${baseUrl}/orgion-favicon.png`,
+      targetBaseUrl: baseUrl,
       data: {
         orderId,
         orderNumber: orderRef,
+        link: `/account/orders/${orderRef}`,
+      },
+    };
+  }
+
+  if (event === 'ORDER_STATUS_CHANGED') {
+    const status = payload.newStatus;
+    const statusPushMap = {
+      processing: {
+        title: `Packing Your Order — ${orderRef}`,
+        body: 'Your ORGION formulations are being freshly hand-packed at our workshop.',
+        link: `/account/orders/${orderRef}`,
+      },
+      shipped: {
+        title: `Order Shipped — ${orderRef}`,
+        body: trackingId
+          ? `Dispatched via ST Courier (Tracking: ${trackingId}). Tap to view.`
+          : 'Your order has been dispatched via ST Courier. Tap to view details.',
+        link: `/account/orders/${orderRef}`,
+      },
+      out_for_delivery: {
+        title: `Out for Delivery — ${orderRef}`,
+        body: 'Your ORGION package is out for delivery today. Please keep your phone accessible.',
+        link: `/account/orders/${orderRef}`,
+      },
+      delivered: {
+        title: 'Order Delivered — Share Your Review',
+        body: `Order ${orderRef} has arrived! Tap to rate your products.`,
         link: `/account/orders/${orderRef}#rate`,
+      },
+      cancelled: {
+        title: `Order Cancelled — ${orderRef}`,
+        body: `Your order ${orderRef} has been cancelled.`,
+        link: `/account/orders/${orderRef}`,
+      },
+      refund_processed: {
+        title: `Refund Processed — ${orderRef}`,
+        body: `Your refund of ${formatINR(payload.refundAmount || order.total)} has been processed.`,
+        link: `/account/orders/${orderRef}`,
+      },
+    };
+    const meta = statusPushMap[status];
+    if (!meta) return null;
+    return {
+      title: meta.title,
+      body: meta.body,
+      icon: `${baseUrl}/orgion-logo.png`,
+      badge: `${baseUrl}/orgion-favicon.png`,
+      targetBaseUrl: baseUrl,
+      data: {
+        orderId,
+        orderNumber: orderRef,
+        link: meta.link,
+      },
+    };
+  }
+
+  if (event === 'PAYMENT_FAILED') {
+    return {
+      title: `Payment Unsuccessful — ${orderRef}`,
+      body: `Payment of ${formatINR(order.total)} could not be completed. Tap to retry.`,
+      icon: `${baseUrl}/orgion-logo.png`,
+      badge: `${baseUrl}/orgion-favicon.png`,
+      targetBaseUrl: baseUrl,
+      data: {
+        orderId,
+        orderNumber: orderRef,
+        link: `/account/orders/${orderRef}`,
       },
     };
   }
@@ -113,6 +181,7 @@ function buildPushContent(event, payload) {
       body: `How did you enjoy order ${orderRef}? Tap to share a quick rating.`,
       icon: `${baseUrl}/orgion-logo.png`,
       badge: `${baseUrl}/orgion-favicon.png`,
+      targetBaseUrl: baseUrl,
       data: {
         orderId,
         orderNumber: orderRef,
@@ -127,6 +196,7 @@ function buildPushContent(event, payload) {
       body: `ST Courier tracking ID: ${trackingId}. Tap to view tracking.`,
       icon: `${baseUrl}/orgion-logo.png`,
       badge: `${baseUrl}/orgion-favicon.png`,
+      targetBaseUrl: baseUrl,
       data: {
         orderId,
         orderNumber: orderRef,
@@ -143,6 +213,7 @@ function buildPushContent(event, payload) {
       body: `${customer} ordered ${itemCount} item${itemCount === 1 ? '' : 's'} · ${formatINR(order.total)}`,
       icon: `${adminBaseUrl}/orgion-logo.png`,
       badge: `${adminBaseUrl}/orgion-favicon.png`,
+      targetBaseUrl: adminBaseUrl,
       data: {
         orderId,
         orderNumber: orderRef,
@@ -263,6 +334,12 @@ async function sendPushToTokens(log, tokens, ownerUserIds, pushContent, deps = {
   }
 
   try {
+    const targetBase = pushContent.targetBaseUrl || getPrimaryCustomerUrl();
+    const relLink = pushContent.data?.link || '/';
+    const absLink = /^https?:\/\//i.test(relLink)
+      ? relLink
+      : `${targetBase}${relLink.startsWith('/') ? '' : '/'}${relLink}`;
+
     const resp = await messaging.sendEachForMulticast({
       tokens,
       notification: {
@@ -270,15 +347,25 @@ async function sendPushToTokens(log, tokens, ownerUserIds, pushContent, deps = {
         body: pushContent.body,
       },
       webpush: {
+        headers: {
+          Urgency: 'high',
+          TTL: '86400',
+        },
         notification: {
-          icon: pushContent.icon || '/orgion-logo.png',
-          badge: pushContent.badge || '/orgion-favicon.png',
+          title: pushContent.title,
+          body: pushContent.body,
+          icon: pushContent.icon || `${targetBase}/orgion-logo.png`,
+          badge: pushContent.badge || `${targetBase}/orgion-favicon.png`,
         },
         fcmOptions: {
-          link: pushContent.data?.link || '/',
+          link: absLink,
         },
       },
-      data: pushContent.data,
+      data: {
+        ...(pushContent.data || {}),
+        title: String(pushContent.title || ''),
+        body: String(pushContent.body || ''),
+      },
     });
 
     const invalidTokens = [];
@@ -312,6 +399,7 @@ async function sendPushToTokens(log, tokens, ownerUserIds, pushContent, deps = {
     }
 
     const firstErr = resp.responses.find((r) => !r.success)?.error?.message || 'FCM send failed';
+    console.error('[Push:FCM] Delivery failed:', firstErr);
     await NotificationLog.findByIdAndUpdate(log._id, {
       status: 'failed',
       attempts: 1,
@@ -319,6 +407,7 @@ async function sendPushToTokens(log, tokens, ownerUserIds, pushContent, deps = {
     });
     return { ok: false, error: firstErr };
   } catch (err) {
+    console.error('[Push:FCM] Multicast error:', err.message);
     await NotificationLog.findByIdAndUpdate(log._id, {
       status: 'failed',
       attempts: 1,

@@ -135,11 +135,49 @@ const getAdminProduct = asyncHandler(async (req, res) => {
   return sendSuccess(res, product);
 });
 
+function validateOfferPricing({ price, mrp, isOffer }) {
+  const parsedPrice = Number(price);
+  if (price === undefined || price === null || price === '' || !Number.isFinite(parsedPrice) || parsedPrice < 0) {
+    throw new ApiError(400, 'Please enter a valid price');
+  }
+
+  const offerFlag = Boolean(isOffer);
+  if (offerFlag) {
+    if (parsedPrice <= 0) {
+      throw new ApiError(400, 'Current offer price must be greater than 0');
+    }
+    const parsedMrp = Number(mrp);
+    if (mrp === undefined || mrp === null || mrp === '' || !Number.isFinite(parsedMrp) || parsedMrp <= 0) {
+      throw new ApiError(400, 'MRP price is required when the product is marked as an offer');
+    }
+    if (parsedMrp <= parsedPrice) {
+      throw new ApiError(400, 'MRP price must be greater than the current offer price');
+    }
+    return { price: parsedPrice, mrp: parsedMrp };
+  }
+
+  if (mrp === undefined || mrp === null || mrp === '') {
+    return { price: parsedPrice, mrp: undefined };
+  }
+  const parsedMrp = Number(mrp);
+  if (!Number.isFinite(parsedMrp) || parsedMrp < 0) {
+    throw new ApiError(400, 'Please enter a valid MRP price');
+  }
+  return { price: parsedPrice, mrp: parsedMrp };
+}
+
 const createProduct = asyncHandler(async (req, res) => {
   const body = req.body;
   if (!body.name || !body.category || body.price === undefined) {
     throw new ApiError(400, 'Name, category, and price are required');
   }
+  const isOffer = Boolean(body.isOffer);
+  const { price: validatedPrice, mrp: validatedMrp } = validateOfferPricing({
+    price: body.price,
+    mrp: body.mrp,
+    isOffer,
+  });
+
   const finalSlug = slugify(body.slug || body.name);
   const exists = await Product.findOne({ slug: finalSlug });
   if (exists) throw new ApiError(409, 'A product with this slug already exists');
@@ -155,8 +193,8 @@ const createProduct = asyncHandler(async (req, res) => {
     name: body.name.trim(),
     slug: finalSlug,
     category: body.category,
-    price: Number(body.price),
-    mrp: body.mrp ? Number(body.mrp) : undefined,
+    price: validatedPrice,
+    mrp: validatedMrp,
     shortDescription: body.shortDescription || '',
     description: body.description || '',
     benefits: Array.isArray(body.benefits) ? body.benefits.filter(Boolean) : [],
@@ -167,7 +205,7 @@ const createProduct = asyncHandler(async (req, res) => {
     tags: Array.isArray(body.tags) ? body.tags.filter(Boolean) : [],
     isBestseller: Boolean(body.isBestseller),
     isFeatured: Boolean(body.isFeatured),
-    isOffer: Boolean(body.isOffer),
+    isOffer,
     relatedProducts: Array.isArray(body.relatedProducts) ? body.relatedProducts : [],
     inStock: body.inStock !== undefined ? Boolean(body.inStock) : true,
     status: body.status || 'active',
@@ -185,6 +223,23 @@ const updateProduct = asyncHandler(async (req, res) => {
   if (!product) throw new ApiError(404, 'Product not found');
 
   const body = req.body;
+  const nextIsOffer = body.isOffer !== undefined ? Boolean(body.isOffer) : Boolean(product.isOffer);
+  const nextPrice = body.price !== undefined ? body.price : product.price;
+  const nextMrp =
+    body.mrp === null || body.mrp === ''
+      ? undefined
+      : body.mrp !== undefined
+      ? body.mrp
+      : nextIsOffer
+      ? product.mrp
+      : undefined;
+
+  const { price: validatedPrice, mrp: validatedMrp } = validateOfferPricing({
+    price: nextPrice,
+    mrp: nextMrp,
+    isOffer: nextIsOffer,
+  });
+
   if (body.slug !== undefined) {
     const newSlug = slugify(body.slug);
     const conflict = await Product.findOne({ slug: newSlug, _id: { $ne: product._id } });
@@ -195,8 +250,6 @@ const updateProduct = asyncHandler(async (req, res) => {
   const fields = [
     'name',
     'category',
-    'price',
-    'mrp',
     'shortDescription',
     'description',
     'benefits',
@@ -207,7 +260,6 @@ const updateProduct = asyncHandler(async (req, res) => {
     'tags',
     'isBestseller',
     'isFeatured',
-    'isOffer',
     'relatedProducts',
     'inStock',
     'status',
@@ -220,6 +272,10 @@ const updateProduct = asyncHandler(async (req, res) => {
       product[key] = body[key];
     }
   }
+
+  product.price = validatedPrice;
+  product.mrp = validatedMrp;
+  product.isOffer = nextIsOffer;
 
   product.seo = {
     title: `${product.name} — ORGION`,

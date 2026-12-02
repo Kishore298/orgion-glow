@@ -25,20 +25,22 @@ if (firebaseConfig.apiKey && firebaseConfig.projectId) {
   const messaging = firebase.messaging();
 
   messaging.onBackgroundMessage((payload) => {
-    const title = payload.notification?.title || 'New ORGION Order';
+    const title = payload.notification?.title || payload.data?.title || 'New ORGION Order';
     const options = {
-      body: payload.notification?.body || '',
+      body: payload.notification?.body || payload.data?.body || '',
       icon: '/orgion-logo.png',
       badge: '/orgion-favicon.png',
+      tag: payload.data?.orderId || payload.data?.orderNumber || 'orgion-admin-order',
       data: payload.data || {},
     };
-    self.registration.showNotification(title, options);
+    return self.registration.showNotification(title, options);
   });
 }
 
 self.addEventListener('notificationclick', (event) => {
   event.notification.close();
-  const link = event.notification?.data?.link || '/orders';
+  const data = event.notification?.data || {};
+  const link = data.link || data?.FCM_MSG?.data?.link || '/orders';
   const targetUrl = new URL(link, self.location.origin).href;
 
   event.waitUntil(

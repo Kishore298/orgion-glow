@@ -10,7 +10,7 @@ function notFoundHandler(req, res) {
 
 function errorHandler(err, req, res, next) {
   let statusCode = err.statusCode || 500;
-  let message = err.message || 'Internal server error';
+  let message = err.message || err?.error?.description || 'Internal server error';
   let details = err.details || null;
 
   if (err.name === 'CastError') {

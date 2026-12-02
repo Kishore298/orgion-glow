@@ -56,16 +56,25 @@ function getPublicSiteConfig() {
   };
 }
 
-function getPrimaryCustomerUrl() {
-  const first = String(siteConfig.clientCustomerUrl || 'http://localhost:5173')
+function getPrimaryUrl(rawUrl, fallback) {
+  const first = String(rawUrl || fallback)
     .split(',')
     .map((u) => u.trim())
     .find(Boolean);
-  return (first || 'http://localhost:5173').replace(/\/+$/, '');
+  return (first || fallback).replace(/\/+$/, '');
+}
+
+function getPrimaryCustomerUrl() {
+  return getPrimaryUrl(siteConfig.clientCustomerUrl, 'http://localhost:5173');
+}
+
+function getPrimaryAdminUrl() {
+  return getPrimaryUrl(siteConfig.clientAdminUrl, 'http://localhost:5174');
 }
 
 module.exports = {
   siteConfig,
   getPublicSiteConfig,
   getPrimaryCustomerUrl,
+  getPrimaryAdminUrl,
 };

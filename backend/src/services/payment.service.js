@@ -18,6 +18,29 @@ function timingSafeCompare(a, b) {
   return crypto.timingSafeEqual(bufA, bufB);
 }
 
+async function runRazorpayCall(fn, contextLabel = 'Payment gateway request') {
+  try {
+    return await fn();
+  } catch (err) {
+    if (err instanceof ApiError) throw err;
+    const rawStatus = Number(err?.statusCode || 502);
+    const description =
+      err?.error?.description ||
+      err?.message ||
+      'Unable to reach Razorpay at the moment';
+
+    if (rawStatus === 401 || rawStatus === 403 || /authentication failed|access denied/i.test(description)) {
+      throw new ApiError(
+        502,
+        `Payment gateway authentication failed (${description}). Please verify your Razorpay API keys.`
+      );
+    }
+
+    const mappedStatus = rawStatus >= 400 && rawStatus < 500 ? 400 : 502;
+    throw new ApiError(mappedStatus, `${contextLabel} failed: ${description}`);
+  }
+}
+
 function verifyCheckoutSignature({ razorpay_order_id, razorpay_payment_id, razorpay_signature }, secret = env.RAZORPAY_KEY_SECRET) {
   if (!razorpay_order_id || !razorpay_payment_id || !razorpay_signature || !secret) {
     return false;
@@ -83,16 +106,20 @@ async function createRazorpayOrderForOrder(order, { forceNew = false } = {}) {
   }
 
   const rzp = getRazorpay();
-  const rzpOrder = await rzp.orders.create({
-    amount: toPaise(order.total),
-    currency: 'INR',
-    receipt: order.orderNumber,
-    notes: {
-      orderId: String(order._id),
-      userId: String(order.user),
-      orderNumber: order.orderNumber,
-    },
-  });
+  const rzpOrder = await runRazorpayCall(
+    () =>
+      rzp.orders.create({
+        amount: toPaise(order.total),
+        currency: 'INR',
+        receipt: order.orderNumber,
+        notes: {
+          orderId: String(order._id),
+          userId: String(order.user),
+          orderNumber: order.orderNumber,
+        },
+      }),
+    'Razorpay order creation'
+  );
 
   order.payment = order.payment || {};
   order.payment.razorpayOrderId = rzpOrder.id;
@@ -284,7 +311,10 @@ async function verifyClientPayment({ userId, razorpay_order_id, razorpay_payment
     throw new ApiError(403, 'Unauthorized access to order payment');
   }
 
-  const payment = await rzp.payments.fetch(razorpay_payment_id);
+  const payment = await runRazorpayCall(
+    () => rzp.payments.fetch(razorpay_payment_id),
+    'Razorpay payment verification'
+  );
   if (!payment || !['captured', 'authorized'].includes(payment.status)) {
     throw new ApiError(400, `Payment not completed (status: ${payment?.status || 'unknown'})`);
   }
@@ -463,14 +493,18 @@ async function initiateAdminRefund({ orderId, amount, reason, adminUserId }) {
   }
 
   const rzp = getRazorpay();
-  const rzpRefund = await rzp.payments.refund(order.payment.razorpayPaymentId, {
-    amount: toPaise(refundAmount),
-    notes: {
-      orderId: String(order._id),
-      orderNumber: order.orderNumber,
-      reason: reason || 'Admin refund',
-    },
-  });
+  const rzpRefund = await runRazorpayCall(
+    () =>
+      rzp.payments.refund(order.payment.razorpayPaymentId, {
+        amount: toPaise(refundAmount),
+        notes: {
+          orderId: String(order._id),
+          orderNumber: order.orderNumber,
+          reason: reason || 'Admin refund',
+        },
+      }),
+    'Razorpay refund'
+  );
 
   const status = rzpRefund.status === 'processed' ? 'processed' : 'initiated';
   order.payment.refunds.push({

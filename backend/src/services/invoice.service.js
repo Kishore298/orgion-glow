@@ -1,8 +1,12 @@
+const fs = require('fs');
+const path = require('path');
 const PDFDocument = require('pdfkit');
 const { siteConfig } = require('../config/site.config');
 
+const LOGO_PATH = path.resolve(__dirname, '../assets/orgion-logo.png');
+
 /**
- * Generates a compact 3 × 6 inch (216 × 432 pt) ORGION Invoice PDF as a Buffer.
+ * Generates a compact 3 × 6 inch (216 × 432 pt) branded ORGION Invoice PDF as a Buffer.
  */
 function formatPdfMoney(amount) {
   const num = Number(amount || 0);
@@ -11,6 +15,21 @@ function formatPdfMoney(amount) {
     maximumFractionDigits: 2,
   }).format(num);
   return `Rs. ${formatted}`;
+}
+
+function drawTableHeader(doc, yPos, colors) {
+  doc.save();
+  doc.roundedRect(12, yPos, 192, 15, 3).fill(colors.primaryDark);
+  doc
+    .fillColor('#FFFFFF')
+    .font('Helvetica-Bold')
+    .fontSize(6.8)
+    .text('ITEM', 16, yPos + 4.5, { width: 82 })
+    .text('QTY', 100, yPos + 4.5, { width: 18, align: 'center' })
+    .text('RATE', 120, yPos + 4.5, { width: 38, align: 'right' })
+    .text('AMT', 160, yPos + 4.5, { width: 40, align: 'right' });
+  doc.restore();
+  return yPos + 19;
 }
 
 function generateInvoicePdfBuffer(order) {
@@ -23,124 +42,245 @@ function generateInvoicePdfBuffer(order) {
       doc.on('end', () => resolve(Buffer.concat(chunks)));
       doc.on('error', reject);
 
-      const primary = '#3D6B40';
-      const muted = '#555550';
-      const dark = '#111111';
-      const border = '#D8D4CC';
-      const width = 192; // 216 - 2*12
+      const colors = {
+        primary: '#3D6B40',
+        primaryDark: '#2F5632',
+        primarySoft: '#E3F0E6',
+        cream: '#FAF8F5',
+        gold: '#C9A66B',
+        muted: '#5D5D57',
+        dark: '#161614',
+        border: '#E2DDD4',
+      };
+      const usableWidth = 192; // 216 - 2*12
+      const hasLogo = fs.existsSync(LOGO_PATH);
 
-      // Header: Shop name
-      doc
-        .fillColor(primary)
-        .font('Helvetica-Bold')
-        .fontSize(14)
-        .text(siteConfig.storeName || 'ORGION', 12, 12, { align: 'center', width, characterSpacing: 2 });
+      // Brand Header Band
+      doc.rect(0, 0, 216, 62).fill(colors.cream);
 
-      doc
-        .fillColor(muted)
-        .font('Helvetica')
-        .fontSize(7.5)
-        .text(`${siteConfig.tagline} · Nagercoil`, 12, 29, { align: 'center', width });
+      if (hasLogo) {
+        doc.image(LOGO_PATH, (216 - 50) / 2, 7, { width: 50 });
+        doc
+          .fillColor(colors.primaryDark)
+          .font('Helvetica-Bold')
+          .fontSize(6.5)
+          .text('ORDER INVOICE  ·  THE SECRET GLOW', 12, 48.5, {
+            align: 'center',
+            width: usableWidth,
+            characterSpacing: 0.7,
+          });
+      } else {
+        doc
+          .fillColor(colors.primaryDark)
+          .font('Helvetica-Bold')
+          .fontSize(14)
+          .text(siteConfig.storeName || 'ORGION', 12, 14, {
+            align: 'center',
+            width: usableWidth,
+            characterSpacing: 2,
+          });
+        doc
+          .fillColor(colors.muted)
+          .font('Helvetica')
+          .fontSize(7.2)
+          .text('ORDER INVOICE  ·  NAGERCOIL', 12, 34, { align: 'center', width: usableWidth });
+      }
 
-      doc.moveTo(12, 42).lineTo(204, 42).strokeColor(dark).lineWidth(0.8).stroke();
+      doc.moveTo(0, 62).lineTo(216, 62).strokeColor(colors.border).lineWidth(0.8).stroke();
 
-      // Order Number & Meta
+      // Order & Customer Meta Card
       const dateStr = new Date(order.createdAt || Date.now()).toLocaleDateString('en-IN', {
         day: '2-digit',
         month: 'short',
         year: 'numeric',
       });
       const addr = order.addressSnapshot || {};
+      const payMethod = String(order.payment?.method || 'Online').toUpperCase();
+      const payStatus = String(order.paymentStatus || 'PAID').toUpperCase();
 
       doc
-        .fillColor(dark)
+        .roundedRect(12, 69, usableWidth, 52, 5)
+        .fillAndStroke(colors.cream, colors.border);
+
+      doc
+        .fillColor(colors.muted)
         .font('Helvetica-Bold')
-        .fontSize(8.5)
-        .text(`Order: ${order.orderNumber}`, 12, 48, { width });
+        .fontSize(5.8)
+        .text('ORDER NUMBER', 18, 74, { width: 100 })
+        .text('ORDER DATE', 120, 74, { width: 78, align: 'right' });
 
       doc
-        .fillColor(muted)
+        .fillColor(colors.dark)
+        .font('Helvetica-Bold')
+        .fontSize(8)
+        .text(String(order.orderNumber || ''), 18, 82, { width: 105 })
         .font('Helvetica')
         .fontSize(7.5)
-        .text(`Date: ${dateStr}  |  ${String(order.paymentStatus || '').toUpperCase()}`, 12, 60, { width })
-        .text(`Customer: ${addr.fullName || 'Customer'}`, 12, 70, { width });
+        .text(dateStr, 125, 82.5, { width: 73, align: 'right' });
 
-      doc.moveTo(12, 83).lineTo(204, 83).strokeColor(border).lineWidth(0.6).stroke();
+      doc.moveTo(18, 95).lineTo(198, 95).strokeColor(colors.border).lineWidth(0.5).stroke();
 
-      // Table Header
-      let y = 89;
+      const locationLine = [addr.city, addr.pincode].filter(Boolean).join(' - ');
       doc
-        .fillColor(muted)
+        .fillColor(colors.muted)
         .font('Helvetica-Bold')
-        .fontSize(7)
-        .text('ITEM', 12, y, { width: 92 })
-        .text('QTY', 106, y, { width: 20, align: 'right' })
-        .text('PRICE', 128, y, { width: 36, align: 'right' })
-        .text('AMT', 166, y, { width: 38, align: 'right' });
+        .fontSize(5.8)
+        .text('BILL TO', 18, 99, { width: 112 })
+        .text('PAYMENT', 132, 99, { width: 66, align: 'right' });
 
-      y += 11;
-      doc.moveTo(12, y).lineTo(204, y).strokeColor(dark).lineWidth(0.6).stroke();
-      y += 5;
+      doc
+        .fillColor(colors.dark)
+        .font('Helvetica-Bold')
+        .fontSize(7.2)
+        .text(String(addr.fullName || 'Customer'), 18, 106.5, {
+          width: 112,
+          height: 9,
+          ellipsis: true,
+        });
 
-      for (const item of order.items || []) {
-        if (y > 360) {
-          doc.addPage({ size: [216, 432], margin: 12 });
-          y = 14;
-        }
-        const lineTotal = Number(item.price || 0) * Number(item.qty || 1);
-        const startY = y;
+      doc
+        .fillColor(colors.primaryDark)
+        .font('Helvetica-Bold')
+        .fontSize(6.8)
+        .text(`${payMethod} · ${payStatus}`, 128, 106.5, { width: 70, align: 'right' });
+
+      if (locationLine) {
         doc
-          .fillColor(dark)
+          .fillColor(colors.muted)
+          .font('Helvetica')
+          .fontSize(6)
+          .text(locationLine, 18, 114.5, { width: 118, height: 8, ellipsis: true });
+      }
+
+      // Items Table
+      let y = drawTableHeader(doc, 128, colors);
+      let computedSubtotal = 0;
+
+      for (let i = 0; i < (order.items || []).length; i += 1) {
+        const item = order.items[i];
+        const qty = Number(item.qty || 1);
+        const unitPrice = Number(item.price || 0);
+        const lineTotal = unitPrice * qty;
+        computedSubtotal += lineTotal;
+
+        const itemName = String(item.name || '');
+        const textHeight = doc.heightOfString(itemName, { width: 82 });
+        const rowHeight = Math.max(textHeight, 9) + 6;
+
+        if (y + rowHeight > 335) {
+          doc.addPage({ size: [216, 432], margin: 12 });
+          y = drawTableHeader(doc, 14, colors);
+        }
+
+        if (i % 2 === 1) {
+          doc.rect(12, y - 2, usableWidth, rowHeight).fill(colors.cream);
+        }
+
+        doc
+          .fillColor(colors.dark)
+          .font('Helvetica')
+          .fontSize(7.2)
+          .text(itemName, 16, y, { width: 82 });
+
+        doc
+          .font('Helvetica')
+          .fontSize(7.2)
+          .text(String(qty), 100, y, { width: 18, align: 'center' })
+          .text(formatPdfMoney(unitPrice), 120, y, { width: 38, align: 'right' })
+          .font('Helvetica-Bold')
+          .text(formatPdfMoney(lineTotal), 160, y, { width: 40, align: 'right' });
+
+        y += rowHeight;
+        doc.moveTo(12, y - 2).lineTo(204, y - 2).strokeColor(colors.border).lineWidth(0.4).stroke();
+      }
+
+      // Totals Summary Block
+      if (y > 320) {
+        doc.addPage({ size: [216, 432], margin: 12 });
+        y = 18;
+      }
+
+      y += 6;
+      const drawSummaryRow = (label, value, valueColor = colors.dark) => {
+        doc
+          .fillColor(colors.muted)
           .font('Helvetica')
           .fontSize(7.5)
-          .text(String(item.name || ''), 12, startY, { width: 92 });
-        const rowBottom = doc.y;
-
+          .text(label, 84, y, { width: 64, align: 'right' });
         doc
-          .text(String(item.qty || 1), 106, startY, { width: 20, align: 'right' })
-          .text(formatPdfMoney(item.price), 128, startY, { width: 36, align: 'right' })
-          .text(formatPdfMoney(lineTotal), 166, startY, { width: 38, align: 'right' });
-
-        y = Math.max(rowBottom, startY + 11) + 4;
-        doc.moveTo(12, y - 2).lineTo(204, y - 2).strokeColor(border).lineWidth(0.4).stroke();
-      }
-
-      // Shipping & Total
-      y += 6;
-      doc.moveTo(12, y).lineTo(204, y).strokeColor(dark).lineWidth(0.8).stroke();
-      y += 6;
-
-      const drawRow = (label, value, bold = false, color = dark) => {
-        doc
-          .fillColor(color)
-          .font(bold ? 'Helvetica-Bold' : 'Helvetica')
-          .fontSize(bold ? 9.5 : 8)
-          .text(label, 90, y, { width: 64, align: 'right' })
-          .text(value, 156, y, { width: 48, align: 'right' });
-        y += bold ? 15 : 12;
+          .fillColor(valueColor)
+          .font('Helvetica-Bold')
+          .fontSize(7.5)
+          .text(value, 150, y, { width: 50, align: 'right' });
+        y += 11.5;
       };
 
+      const subtotalAmt =
+        order.subtotal !== undefined && order.subtotal !== null
+          ? Number(order.subtotal)
+          : computedSubtotal;
+      const shippingAmt = Number(order.shippingCharge || 0);
       const couponAmt = Number(order.couponDiscountAmount || order.discount || 0);
-      drawRow(
+
+      drawSummaryRow('Subtotal', formatPdfMoney(subtotalAmt));
+      drawSummaryRow(
         'Shipping',
-        Number(order.shippingCharge || 0) === 0 ? 'Free' : formatPdfMoney(order.shippingCharge)
+        shippingAmt === 0 ? 'Free' : formatPdfMoney(shippingAmt),
+        shippingAmt === 0 ? colors.primaryDark : colors.dark
       );
       if (couponAmt > 0) {
-        drawRow(
-          order.couponCode ? `Coupon (${order.couponCode})` : 'Discount',
-          `- ${formatPdfMoney(couponAmt)}`
+        drawSummaryRow(
+          order.couponCode ? `Discount (${order.couponCode})` : 'Discount',
+          `- ${formatPdfMoney(couponAmt)}`,
+          colors.primaryDark
         );
       }
-      drawRow('Total', formatPdfMoney(order.total), true, primary);
+
+      y += 2;
+      doc
+        .roundedRect(12, y, usableWidth, 21, 4)
+        .fillAndStroke(colors.primarySoft, '#C6DEC9');
 
       doc
-        .fillColor(muted)
-        .font('Helvetica')
+        .fillColor(colors.primaryDark)
+        .font('Helvetica-Bold')
+        .fontSize(8.5)
+        .text('GRAND TOTAL', 18, y + 6, { width: 82 })
+        .fontSize(9.5)
+        .text(formatPdfMoney(order.total), 104, y + 5.5, { width: 94, align: 'right' });
+
+      y += 28;
+
+      // Footer
+      const footerY = Math.min(395, Math.max(y + 4, 384));
+      doc
+        .moveTo(12, footerY - 5)
+        .lineTo(204, footerY - 5)
+        .dash(2, { space: 2 })
+        .strokeColor(colors.border)
+        .lineWidth(0.6)
+        .stroke()
+        .undash();
+
+      doc
+        .fillColor(colors.primaryDark)
+        .font('Helvetica-Bold')
         .fontSize(7)
-        .text('Thank you for choosing ORGION.', 12, Math.min(410, y + 8), {
+        .text('Thank you for choosing ORGION.', 12, footerY, {
           align: 'center',
-          width,
+          width: usableWidth,
         });
+
+      doc
+        .fillColor(colors.muted)
+        .font('Helvetica')
+        .fontSize(6)
+        .text(
+          `${siteConfig.supportEmail}  |  ${siteConfig.supportPhone}`,
+          12,
+          footerY + 10,
+          { align: 'center', width: usableWidth }
+        );
 
       doc.end();
     } catch (err) {

@@ -29,6 +29,13 @@ export default function Navbar() {
   const [searchTerm, setSearchTerm] = useState('');
 
   const itemCount = items.reduce((sum, i) => sum + Number(i.qty || 1), 0);
+  const authPaths = ['/login', '/register', '/forgot-password', '/reset-password'];
+  const currentUrl = `${location.pathname}${location.search}`;
+  const accountOrLoginUrl = user
+    ? '/account'
+    : authPaths.includes(location.pathname)
+    ? '/login'
+    : `/login?redirect=${encodeURIComponent(currentUrl)}`;
 
   // Lock background page scrolling while mobile drawer is open
   useEffect(() => {
@@ -155,7 +162,7 @@ export default function Navbar() {
           </button>
 
           <Link
-            to={user ? '/account' : '/login'}
+            to={accountOrLoginUrl}
             aria-label={user ? 'My account' : 'Sign in'}
             className="flex items-center gap-1.5 p-2 text-text transition-colors hover:text-primary"
           >
@@ -278,7 +285,7 @@ export default function Navbar() {
                   {/* Bottom CTA */}
                   <div className="border-t border-border p-5 bg-surface-muted/60">
                     <Link
-                      to={user ? '/account' : '/login'}
+                      to={accountOrLoginUrl}
                       onClick={() => setMobileOpen(false)}
                       className="btn-primary w-full min-h-[44px] text-sm"
                     >

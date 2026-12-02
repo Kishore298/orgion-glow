@@ -17,6 +17,7 @@ export default function ProductEditorPage() {
     slug: '',
     category: '',
     price: '',
+    mrp: '',
     shortDescription: '',
     description: '',
     benefitsText: '',
@@ -58,6 +59,7 @@ export default function ProductEditorPage() {
         slug: existingProduct.slug || '',
         category: existingProduct.category?._id || existingProduct.category || '',
         price: existingProduct.price ?? '',
+        mrp: existingProduct.mrp ?? '',
         shortDescription: existingProduct.shortDescription || '',
         description: existingProduct.description || '',
         benefitsText: (existingProduct.benefits || []).join('\n'),
@@ -118,13 +120,37 @@ export default function ProductEditorPage() {
 
   const handleSubmit = async (e) => {
     e.preventDefault();
+    const priceNum = Number(form.price);
+    const mrpNum = Number(form.mrp);
+
+    if (form.price === '' || !Number.isFinite(priceNum) || priceNum < 0) {
+      toast.error('Please enter a valid price');
+      return;
+    }
+
+    if (form.isOffer) {
+      if (priceNum <= 0) {
+        toast.error('Current offer price must be greater than ₹0');
+        return;
+      }
+      if (form.mrp === '' || !Number.isFinite(mrpNum) || mrpNum <= 0) {
+        toast.error('MRP price is required when marked as offer');
+        return;
+      }
+      if (mrpNum <= priceNum) {
+        toast.error('MRP price must be greater than current offer price');
+        return;
+      }
+    }
+
     setSaving(true);
     try {
       const payload = {
         name: form.name,
         slug: form.slug || undefined,
         category: form.category,
-        price: Number(form.price),
+        price: priceNum,
+        mrp: form.isOffer ? mrpNum : null,
         shortDescription: form.shortDescription,
         description: form.description,
         benefits: form.benefitsText
@@ -219,8 +245,8 @@ export default function ProductEditorPage() {
               </div>
             </div>
 
-            <div className="grid grid-cols-1 sm:grid-cols-3 gap-4">
-              <div className="sm:col-span-2">
+            <div className="grid grid-cols-1 sm:grid-cols-2 gap-4">
+              <div>
                 <label className="label-micro block mb-1.5">Category</label>
                 <select
                   required
@@ -236,17 +262,43 @@ export default function ProductEditorPage() {
                   ))}
                 </select>
               </div>
-              <div>
-                <label className="label-micro block mb-1.5">Price (₹)</label>
-                <input
-                  required
-                  type="number"
-                  min={0}
-                  step="0.01"
-                  value={form.price}
-                  onChange={(e) => setForm({ ...form, price: e.target.value })}
-                  className="input-field"
-                />
+              <div className={`grid gap-3 ${form.isOffer ? 'grid-cols-2' : 'grid-cols-1'}`}>
+                <div>
+                  <label className="label-micro block mb-1.5">
+                    {form.isOffer ? 'Current Offer Price (₹) *' : 'Price (₹) *'}
+                  </label>
+                  <input
+                    required
+                    type="number"
+                    min={form.isOffer ? 0.01 : 0}
+                    step="0.01"
+                    value={form.price}
+                    onChange={(e) => setForm({ ...form, price: e.target.value })}
+                    className="input-field"
+                  />
+                </div>
+                {form.isOffer && (
+                  <div>
+                    <div className="flex items-center justify-between mb-1.5">
+                      <label className="label-micro">MRP Price (₹) *</label>
+                      {Number(form.mrp) > Number(form.price) && Number(form.price) > 0 && (
+                        <span className="text-[10px] font-semibold text-primary">
+                          {Math.round(((Number(form.mrp) - Number(form.price)) / Number(form.mrp)) * 100)}% OFF
+                        </span>
+                      )}
+                    </div>
+                    <input
+                      required
+                      type="number"
+                      min={0.01}
+                      step="0.01"
+                      value={form.mrp}
+                      onChange={(e) => setForm({ ...form, mrp: e.target.value })}
+                      placeholder="Higher than current price"
+                      className="input-field"
+                    />
+                  </div>
+                )}
               </div>
             </div>
 
@@ -414,7 +466,7 @@ export default function ProductEditorPage() {
             <div className="flex items-center justify-between rounded-xl border border-border p-3">
               <div>
                 <span className="text-sm font-medium block">Mark as Offer</span>
-                <span className="text-[11px] text-text-muted">Show in the storefront Offers page</span>
+                <span className="text-[11px] text-text-muted">Show in Offers page (requires current price &amp; MRP)</span>
               </div>
               <button
                 type="button"

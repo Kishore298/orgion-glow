@@ -148,6 +148,7 @@ export function isAdminPushActiveForUser(user) {
     typeof window !== 'undefined' &&
     'Notification' in window &&
     Notification.permission === 'granted' &&
+    Boolean(localStorage.getItem(ADMIN_FCM_KEY)) &&
     isAdminPushConfigured()
   );
 }
@@ -160,7 +161,30 @@ export async function subscribeAdminForegroundMessages(callback) {
     const app = getFirebaseApp();
     if (!app) return () => {};
     const messaging = getMessaging(app);
-    return onMessage(messaging, callback);
+    return onMessage(messaging, (payload) => {
+      callback(payload);
+      if (
+        typeof document !== 'undefined' &&
+        document.visibilityState !== 'visible' &&
+        'Notification' in window &&
+        Notification.permission === 'granted' &&
+        'serviceWorker' in navigator
+      ) {
+        const title = payload?.notification?.title || payload?.data?.title || 'New ORGION Order';
+        const body = payload?.notification?.body || payload?.data?.body || '';
+        navigator.serviceWorker.ready
+          .then((reg) =>
+            reg.showNotification(title, {
+              body,
+              icon: '/orgion-logo.png',
+              badge: '/orgion-favicon.png',
+              tag: payload?.data?.orderId || payload?.data?.orderNumber || 'orgion-admin-order',
+              data: payload?.data || {},
+            })
+          )
+          .catch(() => {});
+      }
+    });
   } catch {
     return () => {};
   }

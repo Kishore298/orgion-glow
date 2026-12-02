@@ -20,25 +20,28 @@ function buildOrderUrls(order) {
   };
 }
 
-function buildOrderMetaStripHtml(order, { includeInvoice = false, invoiceUrl = '' } = {}) {
+function buildOrderMetaStripHtml(order) {
   const paymentMethod = escapeHtml(String(order.payment?.method || 'Online').toUpperCase());
   const orderNumber = escapeHtml(order.orderNumber || '');
+  const orderDate = new Date(order.createdAt || Date.now()).toLocaleDateString('en-IN', {
+    day: '2-digit',
+    month: 'short',
+    year: 'numeric',
+  });
   return `
-  <table role="presentation" width="100%" cellspacing="0" cellpadding="0" style="background-color:#FAF8F5;border:1px solid #ECE8E1;border-radius:12px;margin:18px 0 0;">
+  <table role="presentation" width="100%" cellspacing="0" cellpadding="0" style="background-color:#FDFBF8;border:1px solid #E5DFD3;border-radius:10px;margin:16px 0 0;">
     <tr>
-      <td style="padding:14px 18px;width:50%;vertical-align:top;">
-        <p style="margin:0 0 4px;font-size:10px;letter-spacing:0.08em;text-transform:uppercase;color:#6B6B66;font-weight:700;">Order Number</p>
-        <p style="margin:0;font-size:14px;font-weight:700;color:#2F5632;">${orderNumber}</p>
+      <td class="meta-cell" style="padding:11px 12px;width:44%;vertical-align:top;">
+        <p style="margin:0 0 3px;font-size:9.5px;letter-spacing:0.08em;text-transform:uppercase;color:#7A776F;font-weight:700;">Order No.</p>
+        <p style="margin:0;font-size:12.5px;font-weight:700;color:#213D23;word-break:break-word;">${orderNumber}</p>
       </td>
-      <td style="padding:14px 18px;width:50%;vertical-align:top;border-left:1px solid #ECE8E1;">
-        <p style="margin:0 0 4px;font-size:10px;letter-spacing:0.08em;text-transform:uppercase;color:#6B6B66;font-weight:700;">Payment</p>
-        <p style="margin:0;font-size:14px;font-weight:600;color:#1C1C1C;">
-          ${paymentMethod}${
-            includeInvoice && invoiceUrl
-              ? ` &middot; <a href="${invoiceUrl}" target="_blank" style="color:#3D6B40;font-size:12px;text-decoration:underline;font-weight:600;">Invoice</a>`
-              : ''
-          }
-        </p>
+      <td class="meta-cell" style="padding:11px 12px;width:34%;vertical-align:top;border-left:1px solid #E5DFD3;">
+        <p style="margin:0 0 3px;font-size:9.5px;letter-spacing:0.08em;text-transform:uppercase;color:#7A776F;font-weight:700;">Order Date</p>
+        <p style="margin:0;font-size:12.5px;font-weight:600;color:#1C1C1C;white-space:nowrap;">${escapeHtml(orderDate)}</p>
+      </td>
+      <td class="meta-cell" style="padding:11px 12px;width:22%;vertical-align:top;border-left:1px solid #E5DFD3;">
+        <p style="margin:0 0 3px;font-size:9.5px;letter-spacing:0.08em;text-transform:uppercase;color:#7A776F;font-weight:700;">Payment</p>
+        <p style="margin:0;font-size:12.5px;font-weight:600;color:#1C1C1C;white-space:nowrap;">${paymentMethod}</p>
       </td>
     </tr>
   </table>`;
@@ -60,18 +63,19 @@ function buildStatusProgressHtml(status) {
       const reached = idx <= activeIdx;
       const isCurrent = idx === activeIdx;
       const bg = isCurrent ? '#2F5632' : reached ? '#E3F0E6' : '#F7F5F2';
-      const border = reached ? '#3D6B40' : '#E2DDD4';
-      const color = isCurrent ? '#FFFFFF' : reached ? '#2F5632' : '#8B8B85';
-      return `<td align="center" style="padding:4px 2px;">
-        <div style="background-color:${bg};border:1px solid ${border};border-radius:8px;padding:7px 4px;font-size:11px;font-weight:${isCurrent ? '700' : '600'};color:${color};line-height:1.2;">
-          ${step.label}
+      const border = reached ? '#2F5632' : '#E2DDD4';
+      const color = isCurrent ? '#FFFFFF' : reached ? '#213D23' : '#8B8880';
+      const mark = reached ? '&#10003; ' : '';
+      return `<td align="center" style="padding:2px;width:20%;">
+        <div style="background-color:${bg};border:1px solid ${border};border-radius:6px;padding:6px 2px;font-size:9.5px;font-weight:${isCurrent ? '700' : '600'};color:${color};line-height:1.25;">
+          ${mark}${step.label}
         </div>
       </td>`;
     })
     .join('');
 
   return `
-  <table role="presentation" width="100%" cellspacing="0" cellpadding="0" style="margin:18px 0 4px;">
+  <table role="presentation" width="100%" cellspacing="0" cellpadding="0" style="margin:16px 0 4px;">
     <tr>${cells}</tr>
   </table>`;
 }
@@ -79,62 +83,75 @@ function buildStatusProgressHtml(status) {
 function buildTrackingCardHtml(trackingId, { detailed = false } = {}) {
   if (!trackingId) return '';
   return `
-  <div style="background-color:#E3F0E6;border:1px solid #C6DEC9;border-radius:12px;padding:18px 20px;margin:18px 0;">
-    <p style="margin:0 0 4px;font-size:11px;letter-spacing:0.08em;text-transform:uppercase;color:#2F5632;font-weight:700;">ST Courier Tracking ID</p>
-    <p style="margin:0;font-family:ui-monospace,SFMono-Regular,Menlo,Monaco,Consolas,monospace;font-size:20px;font-weight:700;color:#2F5632;letter-spacing:0.04em;">${escapeHtml(trackingId)}</p>
-    <p style="margin:8px 0 0;font-size:12px;line-height:1.5;color:#2F5632;">
+  <div style="background-color:#E3F0E6;border:1px solid #C6DEC9;border-left:4px solid #2F5632;border-radius:10px;padding:16px 20px;margin:18px 0;">
+    <p style="margin:0 0 4px;font-size:10.5px;letter-spacing:0.1em;text-transform:uppercase;color:#213D23;font-weight:700;">ST Courier Tracking Number</p>
+    <p style="margin:0;font-family:ui-monospace,SFMono-Regular,Menlo,Monaco,Consolas,monospace;font-size:20px;font-weight:700;color:#213D23;letter-spacing:0.05em;">${escapeHtml(trackingId)}</p>
+    <p style="margin:8px 0 0;font-size:12.5px;line-height:1.5;color:#213D23;">
       ${
         detailed
-          ? 'Paste your tracking ID on the ST Courier page if it isn&rsquo;t pre-filled: '
-          : 'Track shipment live on ST Courier: '
+          ? 'Paste your tracking ID on ST Courier if it isn&rsquo;t pre-filled: '
+          : 'Track live shipment status on ST Courier: '
       }
-      <a href="${siteConfig.stCourierTrackingUrl}" target="_blank" style="color:#2F5632;font-weight:700;text-decoration:underline;">${siteConfig.stCourierTrackingUrl}</a>
+      <a href="${siteConfig.stCourierTrackingUrl}" target="_blank" style="color:#213D23;font-weight:700;text-decoration:underline;">${siteConfig.stCourierTrackingUrl}</a>
     </p>
   </div>`;
 }
 
 function buildItemsTableHtml(order) {
+  let computedSubtotal = 0;
   const rows = (order.items || [])
-    .map(
-      (item) => `
+    .map((item) => {
+      const qty = Number(item.qty || 1);
+      const unitPrice = Number(item.price || 0);
+      const lineTotal = unitPrice * qty;
+      computedSubtotal += lineTotal;
+      return `
       <tr>
-        <td style="padding:10px 0;border-bottom:1px solid #ECE8E1;font-size:14px;color:#1C1C1C;">
-          <span style="color:#C9A66B;margin-right:6px;">&#8226;</span>${escapeHtml(item.name)}
-          <span style="color:#6B6B66;font-size:12px;">&times; ${item.qty}</span>
+        <td style="padding:11px 0;border-bottom:1px solid #ECE7DE;font-size:14px;color:#1C1C1C;line-height:1.4;">
+          <div style="font-weight:600;color:#1C1C1C;">${escapeHtml(item.name)}</div>
+          <div style="font-size:12px;color:#6B6B66;margin-top:2px;">Qty ${qty} &middot; ${formatINR(unitPrice)} each</div>
         </td>
-        <td align="right" style="padding:10px 0;border-bottom:1px solid #ECE8E1;font-size:14px;color:#1C1C1C;font-weight:600;white-space:nowrap;">
-          ${formatINR(Number(item.price) * Number(item.qty))}
+        <td align="right" style="padding:11px 0;border-bottom:1px solid #ECE7DE;font-size:14px;color:#1C1C1C;font-weight:600;white-space:nowrap;vertical-align:top;">
+          ${formatINR(lineTotal)}
         </td>
-      </tr>`
-    )
+      </tr>`;
+    })
     .join('');
 
+  const subtotalAmt =
+    order.subtotal !== undefined && order.subtotal !== null ? Number(order.subtotal) : computedSubtotal;
+  const discountAmt = Number(order.couponDiscountAmount || order.discount || 0);
+
   const discountRow =
-    Number(order.discount || 0) > 0
+    discountAmt > 0
       ? `<tr>
-          <td style="padding:8px 0 4px;font-size:13px;color:#2F5632;">Discount${order.couponCode ? ` (${escapeHtml(order.couponCode)})` : ''}</td>
-          <td align="right" style="padding:8px 0 4px;font-size:13px;color:#2F5632;font-weight:600;white-space:nowrap;">-${formatINR(order.discount)}</td>
+          <td style="padding:7px 0 3px;font-size:13px;color:#213D23;">Discount${order.couponCode ? ` (${escapeHtml(order.couponCode)})` : ''}</td>
+          <td align="right" style="padding:7px 0 3px;font-size:13px;color:#213D23;font-weight:600;white-space:nowrap;">-${formatINR(discountAmt)}</td>
         </tr>`
       : '';
 
   const shippingValue =
     Number(order.shippingCharge || 0) === 0
-      ? '<span style="color:#2F5632;font-weight:600;">Free</span>'
+      ? '<span style="color:#213D23;font-weight:600;">Free</span>'
       : formatINR(order.shippingCharge);
 
   return `
-  <div style="background-color:#F7F5F2;border:1px solid #ECE8E1;border-radius:12px;padding:18px 20px;margin:20px 0;">
-    <p style="margin:0 0 10px;font-size:11px;letter-spacing:0.08em;text-transform:uppercase;color:#6B6B66;font-weight:700;">Order Summary &middot; ${escapeHtml(order.orderNumber)}</p>
+  <div style="background-color:#FDFBF8;border:1px solid #E5DFD3;border-radius:10px;padding:18px 20px;margin:18px 0;">
+    <p style="margin:0 0 8px;font-size:10.5px;letter-spacing:0.1em;text-transform:uppercase;color:#7A776F;font-weight:700;">Order Summary &middot; ${escapeHtml(order.orderNumber)}</p>
     <table role="presentation" width="100%" cellspacing="0" cellpadding="0">
       ${rows}
-      ${discountRow}
       <tr>
-        <td style="padding:10px 0 4px;font-size:13px;color:#6B6B66;">Shipping</td>
-        <td align="right" style="padding:10px 0 4px;font-size:13px;color:#1C1C1C;white-space:nowrap;">${shippingValue}</td>
+        <td style="padding:10px 0 3px;font-size:13px;color:#6B6B66;">Subtotal</td>
+        <td align="right" style="padding:10px 0 3px;font-size:13px;color:#1C1C1C;white-space:nowrap;">${formatINR(subtotalAmt)}</td>
       </tr>
       <tr>
-        <td style="padding:10px 0 0;border-top:1px solid #E2DDD4;font-size:15px;font-weight:700;color:#1C1C1C;">Total</td>
-        <td align="right" style="padding:10px 0 0;border-top:1px solid #E2DDD4;font-family:Georgia,'Times New Roman',serif;font-size:18px;font-weight:700;color:#2F5632;white-space:nowrap;">${formatINR(order.total)}</td>
+        <td style="padding:4px 0 6px;font-size:13px;color:#6B6B66;">Shipping</td>
+        <td align="right" style="padding:4px 0 6px;font-size:13px;color:#1C1C1C;white-space:nowrap;">${shippingValue}</td>
+      </tr>
+      ${discountRow}
+      <tr>
+        <td style="padding:11px 0 0;border-top:1px solid #DDD6C9;font-size:15px;font-weight:700;color:#1C1C1C;">Total</td>
+        <td align="right" style="padding:11px 0 0;border-top:1px solid #DDD6C9;font-family:Georgia,'Times New Roman',serif;font-size:19px;font-weight:700;color:#213D23;white-space:nowrap;">${formatINR(order.total)}</td>
       </tr>
     </table>
   </div>`;
@@ -143,8 +160,8 @@ function buildItemsTableHtml(order) {
 function buildAddressHtml(order) {
   const a = order.addressSnapshot || {};
   return `
-  <div style="background-color:#FAF8F5;border:1px solid #ECE8E1;border-radius:12px;padding:16px 20px;margin:16px 0 0;font-size:13px;line-height:1.65;color:#1C1C1C;">
-    <p style="margin:0 0 6px;font-size:11px;letter-spacing:0.08em;text-transform:uppercase;color:#6B6B66;font-weight:700;">Delivery Address</p>
+  <div style="background-color:#FDFBF8;border:1px solid #E5DFD3;border-radius:10px;padding:16px 20px;margin:16px 0 0;font-size:13px;line-height:1.65;color:#1C1C1C;">
+    <p style="margin:0 0 6px;font-size:10.5px;letter-spacing:0.1em;text-transform:uppercase;color:#7A776F;font-weight:700;">Shipping Address</p>
     <strong>${escapeHtml(a.fullName)}</strong> &middot; ${escapeHtml(a.mobile)}<br/>
     ${escapeHtml(a.line1)}${a.line2 ? ', ' + escapeHtml(a.line2) : ''}${a.landmark ? ', Near ' + escapeHtml(a.landmark) : ''}<br/>
     ${escapeHtml(a.city)}, ${escapeHtml(a.state)} &ndash; ${escapeHtml(a.pincode)}
@@ -162,7 +179,7 @@ function orderConfirmedTemplate({ order, customerName, logoSrc }) {
     <p style="margin:0 0 16px;font-size:15px;line-height:1.65;color:#555550;">
       Thank you for choosing ORGION. Your order <strong>${escapeHtml(order.orderNumber)}</strong> is confirmed, and our artisans are carefully preparing your small-batch botanical formulations.
     </p>
-    ${buildOrderMetaStripHtml(order, { includeInvoice: true, invoiceUrl })}
+    ${buildOrderMetaStripHtml(order)}
     ${buildItemsTableHtml(order)}
     ${buildAddressHtml(order)}
   `;
@@ -173,6 +190,7 @@ function orderConfirmedTemplate({ order, customerName, logoSrc }) {
     ...order.items.map((i) => `- ${i.name} x ${i.qty}: ${formatINR(i.price * i.qty)}`),
     `Total: ${formatINR(order.total)}`,
     `View order: ${orderUrl}`,
+    `Download invoice: ${invoiceUrl}`,
   ].join('\n');
 
   return {
@@ -182,8 +200,10 @@ function orderConfirmedTemplate({ order, customerName, logoSrc }) {
       eyebrow: 'Order Confirmed',
       heading: 'Order Successfully Placed',
       bodyHtml,
-      ctaLabel: 'View Order & Invoice',
+      ctaLabel: 'View Order Details',
       ctaUrl: orderUrl,
+      secondaryLabel: 'Download Invoice',
+      secondaryUrl: invoiceUrl,
       logoSrc,
     }),
     text,

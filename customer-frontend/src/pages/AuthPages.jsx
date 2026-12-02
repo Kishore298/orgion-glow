@@ -22,10 +22,20 @@ const registerSchema = z.object({
   password: z.string().min(8, 'Password must be at least 8 characters'),
 });
 
+function resolvePostAuthRedirect(searchParams) {
+  const raw = searchParams.get('redirect') || '';
+  if (raw.startsWith('/') && !raw.startsWith('//')) {
+    return raw;
+  }
+  return '/account';
+}
+
 export function LoginPage() {
   const navigate = useNavigate();
   const [searchParams] = useSearchParams();
-  const redirect = searchParams.get('redirect') || '/account';
+  const rawRedirect = searchParams.get('redirect');
+  const redirect = resolvePostAuthRedirect(searchParams);
+  const redirectQuery = rawRedirect ? `?redirect=${encodeURIComponent(rawRedirect)}` : '';
   const setSession = useAuthStore((s) => s.setSession);
   const syncGuestToUser = useCartStore((s) => s.syncGuestToUser);
   const [unlockInputs, setUnlockInputs] = useState(false);
@@ -85,7 +95,7 @@ export function LoginPage() {
             <div>
               <div className="flex items-center justify-between mb-1.5">
                 <label className="label-micro">Password</label>
-                <Link to="/forgot-password" className="text-xs text-primary hover:underline">
+                <Link to={`/forgot-password${redirectQuery}`} className="text-xs text-primary hover:underline">
                   Forgot password?
                 </Link>
               </div>
@@ -109,7 +119,7 @@ export function LoginPage() {
           <p className="mt-6 text-center text-sm text-text-muted">
             New to ORGION?{' '}
             <Link
-              to={`/register${redirect !== '/account' ? `?redirect=${encodeURIComponent(redirect)}` : ''}`}
+              to={`/register${redirectQuery}`}
               className="font-medium text-primary hover:underline"
             >
               Create an account
@@ -124,7 +134,9 @@ export function LoginPage() {
 export function RegisterPage() {
   const navigate = useNavigate();
   const [searchParams] = useSearchParams();
-  const redirect = searchParams.get('redirect') || '/account';
+  const rawRedirect = searchParams.get('redirect');
+  const redirect = resolvePostAuthRedirect(searchParams);
+  const redirectQuery = rawRedirect ? `?redirect=${encodeURIComponent(rawRedirect)}` : '';
   const setSession = useAuthStore((s) => s.setSession);
   const syncGuestToUser = useCartStore((s) => s.syncGuestToUser);
   const [unlockInputs, setUnlockInputs] = useState(false);
@@ -234,7 +246,7 @@ export function RegisterPage() {
 
           <p className="mt-6 text-center text-sm text-text-muted">
             Already have an account?{' '}
-            <Link to="/login" className="font-medium text-primary hover:underline">
+            <Link to={`/login${redirectQuery}`} className="font-medium text-primary hover:underline">
               Sign in
             </Link>
           </p>
@@ -245,6 +257,9 @@ export function RegisterPage() {
 }
 
 export function ForgotPasswordPage() {
+  const [searchParams] = useSearchParams();
+  const rawRedirect = searchParams.get('redirect');
+  const redirectQuery = rawRedirect ? `?redirect=${encodeURIComponent(rawRedirect)}` : '';
   const [email, setEmail] = useState('');
   const [sentEmail, setSentEmail] = useState('');
   const [loading, setLoading] = useState(false);
@@ -303,7 +318,7 @@ export function ForgotPasswordPage() {
               </button>
               <p className="text-center text-sm text-text-muted pt-1">
                 Remembered your password?{' '}
-                <Link to="/login" className="text-primary font-medium hover:underline">
+                <Link to={`/login${redirectQuery}`} className="text-primary font-medium hover:underline">
                   Back to Sign In
                 </Link>
               </p>
@@ -327,7 +342,7 @@ export function ForgotPasswordPage() {
                   Use Another Email
                 </button>
                 <Link
-                  to="/login"
+                  to={`/login${redirectQuery}`}
                   className="block text-center text-sm text-primary font-medium hover:underline py-1"
                 >
                   Back to Sign In
