@@ -6,6 +6,7 @@ const {
   normalizeCouponCode,
   computeCouponStatus,
   validateCouponForCart,
+  listAvailableCouponsForCart,
 } = require('../services/coupon.service');
 
 const ADMIN_CODE_REGEX = /^[A-Z0-9]{3,20}$/;
@@ -300,7 +301,17 @@ const getAdminCouponUsages = asyncHandler(async (req, res) => {
   });
 });
 
-// --- CUSTOMER VALIDATE ENDPOINT ---
+// --- CUSTOMER AVAILABLE COUPONS & VALIDATE ENDPOINTS ---
+const listCustomerAvailableCoupons = asyncHandler(async (req, res) => {
+  const { cart = [] } = req.body || {};
+  const result = await listAvailableCouponsForCart({
+    userId: req.user._id,
+    items: cart,
+  });
+
+  return sendSuccess(res, result);
+});
+
 const validateCustomerCoupon = asyncHandler(async (req, res) => {
   const { code, cart } = req.body;
   const result = await validateCouponForCart({
@@ -329,5 +340,6 @@ module.exports = {
   toggleAdminCouponStatus,
   deleteAdminCoupon,
   getAdminCouponUsages,
+  listCustomerAvailableCoupons,
   validateCustomerCoupon,
 };
