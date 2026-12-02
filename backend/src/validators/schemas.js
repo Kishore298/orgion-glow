@@ -11,7 +11,7 @@ const registerSchema = z.object({
 });
 
 const loginSchema = z.object({
-  mobile: z.string().trim().regex(mobileRegex, 'Enter a valid 10-digit mobile number'),
+  email: z.string().trim().email('Enter a valid email address').toLowerCase(),
   password: z.string().min(1, 'Password is required'),
 });
 
@@ -26,12 +26,11 @@ const changePasswordSchema = z.object({
 });
 
 const forgotPasswordSchema = z.object({
-  mobile: z.string().trim().regex(mobileRegex, 'Enter a valid 10-digit mobile number'),
+  email: z.string().trim().email('Enter a valid email address').toLowerCase(),
 });
 
 const resetPasswordSchema = z.object({
-  mobile: z.string().trim().regex(mobileRegex, 'Enter a valid 10-digit mobile number'),
-  otp: z.string().trim().length(6, 'Enter the 6-digit OTP'),
+  token: z.string().trim().min(10, 'Invalid or expired password reset link'),
   newPassword: z.string().min(8, 'Password must be at least 8 characters').max(128),
 });
 

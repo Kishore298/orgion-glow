@@ -5,7 +5,8 @@ const User = require('../models/User');
 const env = require('../config/env');
 const { ApiError, asyncHandler, sendSuccess } = require('../utils/apiResponse');
 const { getCookieNames } = require('../middleware/auth.middleware');
-const { generateOtpCode, hashOtp, sendOtp } = require('../services/otp.service');
+const { sendDirectEmail } = require('../services/notification.service');
+const { passwordResetTemplate } = require('../templates/email/authTemplates');
 
 function signAccessToken(user) {
   return jwt.sign({ sub: String(user._id), role: user.role }, env.JWT_ACCESS_SECRET, {
@@ -88,8 +89,16 @@ async function issueSessionTokens(user, req, res) {
 
 const register = asyncHandler(async (req, res) => {
   const { name, mobile, email, password } = req.body;
-  const existing = await User.findOne({ mobile });
-  if (existing) {
+  const cleanEmail = String(email || '').trim().toLowerCase();
+
+  const [existingMobile, existingEmail] = await Promise.all([
+    User.findOne({ mobile }).lean(),
+    User.findOne({ email: cleanEmail }).lean(),
+  ]);
+  if (existingEmail) {
+    throw new ApiError(409, 'An account with this email address already exists');
+  }
+  if (existingMobile) {
     throw new ApiError(409, 'An account with this mobile number already exists');
   }
 
@@ -97,7 +106,7 @@ const register = asyncHandler(async (req, res) => {
   const user = await User.create({
     name,
     mobile,
-    email,
+    email: cleanEmail,
     passwordHash,
     role: 'customer',
   });
@@ -107,10 +116,11 @@ const register = asyncHandler(async (req, res) => {
 });
 
 const login = asyncHandler(async (req, res) => {
-  const { mobile, password } = req.body;
-  const user = await User.findOne({ mobile }).select('+passwordHash');
+  const cleanEmail = String(req.body.email || '').trim().toLowerCase();
+  const { password } = req.body;
+  const user = await User.findOne({ email: cleanEmail }).select('+passwordHash');
   if (!user) {
-    throw new ApiError(401, 'Invalid mobile number or password');
+    throw new ApiError(401, 'Invalid email or password');
   }
   if (user.isBlocked) {
     throw new ApiError(403, 'Your account has been suspended. Please contact support.');
@@ -118,7 +128,7 @@ const login = asyncHandler(async (req, res) => {
 
   const valid = await bcrypt.compare(password, user.passwordHash);
   if (!valid) {
-    throw new ApiError(401, 'Invalid mobile number or password');
+    throw new ApiError(401, 'Invalid email or password');
   }
 
   const session = await issueSessionTokens(user, req, res);
@@ -194,7 +204,14 @@ const getMe = asyncHandler(async (req, res) => {
 const updateMe = asyncHandler(async (req, res) => {
   const { name, email } = req.body;
   if (name !== undefined) req.user.name = name;
-  if (email !== undefined) req.user.email = email;
+  if (email !== undefined) {
+    const cleanEmail = String(email).trim().toLowerCase();
+    if (cleanEmail !== req.user.email) {
+      const dup = await User.findOne({ email: cleanEmail, _id: { $ne: req.user._id } }).lean();
+      if (dup) throw new ApiError(409, 'An account with this email address already exists');
+    }
+    req.user.email = cleanEmail;
+  }
   await req.user.save();
   return sendSuccess(res, { user: sanitizeUser(req.user) }, 'Profile updated');
 });
@@ -211,35 +228,86 @@ const changePassword = asyncHandler(async (req, res) => {
   return sendSuccess(res, null, 'Password updated successfully');
 });
 
-const forgotPassword = asyncHandler(async (req, res) => {
-  const { mobile } = req.body;
-  const user = await User.findOne({ mobile }).select('+resetOtpHash +resetOtpExpiresAt');
-  // Always return generic message to avoid user enumeration
-  if (user && !user.isBlocked) {
-    const otp = generateOtpCode();
-    user.resetOtpHash = hashOtp(otp);
-    user.resetOtpExpiresAt = new Date(Date.now() + 10 * 60 * 1000);
-    await user.save();
-    await sendOtp({ mobile: user.mobile, email: user.email, purpose: 'password_reset', otp });
+function resolveCustomerResetBaseUrl(req) {
+  const configured = String(env.CLIENT_CUSTOMER_URL || 'http://localhost:5173')
+    .split(',')
+    .map((url) => url.trim().replace(/\/+$/, ''))
+    .filter(Boolean);
+
+  const origin = String(req.get('origin') || '').trim().replace(/\/+$/, '');
+  if (origin) {
+    if (configured.includes(origin)) return origin;
+    if (env.NODE_ENV !== 'production' && /^https?:\/\/localhost:\d+$/.test(origin)) {
+      return origin;
+    }
   }
+
+  return configured[0] || 'http://localhost:5173';
+}
+
+async function findValidResetUser(rawToken, extraSelect = '') {
+  const trimmed = String(rawToken || '').trim();
+  if (!trimmed) return null;
+
+  const query = User.findOne({
+    resetTokenHash: hashToken(trimmed),
+    resetTokenExpiresAt: { $gt: new Date() },
+  });
+
+  if (extraSelect) query.select(extraSelect);
+  const user = await query;
+  if (!user || user.isBlocked) return null;
+  return user;
+}
+
+const forgotPassword = asyncHandler(async (req, res) => {
+  const email = String(req.body.email || '').trim().toLowerCase();
+  const user = await User.findOne({ email }).select('+resetTokenHash +resetTokenExpiresAt');
+
+  // Always return a generic message to avoid user enumeration
+  if (user && !user.isBlocked && user.email) {
+    const rawToken = crypto.randomBytes(32).toString('hex');
+    user.resetTokenHash = hashToken(rawToken);
+    user.resetTokenExpiresAt = new Date(Date.now() + 30 * 60 * 1000);
+    await user.save();
+
+    const resetUrl = `${resolveCustomerResetBaseUrl(req)}/reset-password?token=${encodeURIComponent(rawToken)}`;
+    const { subject, html, text } = passwordResetTemplate({
+      name: user.name,
+      resetUrl,
+    });
+    await sendDirectEmail({ to: user.email, subject, html, text });
+  }
+
   return sendSuccess(
     res,
     null,
-    'If an account exists with this mobile number, an OTP has been sent.'
+    'If an account exists with this email address, a password reset link has been sent.'
   );
 });
 
-const resetPassword = asyncHandler(async (req, res) => {
-  const { mobile, otp, newPassword } = req.body;
-  const user = await User.findOne({ mobile }).select('+resetOtpHash +resetOtpExpiresAt +refreshTokens');
-  if (!user || !user.resetOtpHash || !user.resetOtpExpiresAt) {
-    throw new ApiError(400, 'Invalid or expired OTP');
+const verifyResetToken = asyncHandler(async (req, res) => {
+  const user = await findValidResetUser(req.query.token);
+  if (!user) {
+    throw new ApiError(400, 'This password reset link is invalid or has expired.');
   }
-  if (user.resetOtpExpiresAt < new Date() || user.resetOtpHash !== hashOtp(otp)) {
-    throw new ApiError(400, 'Invalid or expired OTP');
+
+  return sendSuccess(res, { valid: true }, 'Reset link is valid.');
+});
+
+const resetPassword = asyncHandler(async (req, res) => {
+  const { token, newPassword } = req.body;
+  const user = await findValidResetUser(
+    token,
+    '+resetTokenHash +resetTokenExpiresAt +refreshTokens'
+  );
+  if (!user) {
+    throw new ApiError(400, 'This password reset link is invalid or has expired.');
   }
 
   user.passwordHash = await bcrypt.hash(newPassword, 12);
+  user.resetTokenHash = undefined;
+  user.resetTokenExpiresAt = undefined;
   user.resetOtpHash = undefined;
   user.resetOtpExpiresAt = undefined;
   user.refreshTokens = [];
@@ -257,6 +325,7 @@ module.exports = {
   updateMe,
   changePassword,
   forgotPassword,
+  verifyResetToken,
   resetPassword,
   sanitizeUser,
 };

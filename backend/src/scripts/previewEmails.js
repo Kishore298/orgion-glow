@@ -5,10 +5,13 @@ const {
   orderStatusChangedTemplate,
   trackingUpdatedTemplate,
   paymentFailedTemplate,
+  ratingReminderTemplate,
 } = require('../templates/email/orderTemplates');
+const { passwordResetTemplate } = require('../templates/email/authTemplates');
 
 const outDir = path.resolve(__dirname, '../../tmp/email-previews');
 fs.mkdirSync(outDir, { recursive: true });
+const previewLogoSrc = '../../src/assets/orgion-logo.png';
 
 const sampleOrder = {
   _id: '674500000000000000000001',
@@ -34,14 +37,27 @@ const sampleOrder = {
 };
 
 const previews = [
-  ['01-order-confirmed.html', orderConfirmedTemplate({ order: sampleOrder, customerName: 'Ananya' })],
+  [
+    '01-order-confirmed.html',
+    orderConfirmedTemplate({ order: sampleOrder, customerName: 'Ananya', logoSrc: previewLogoSrc }),
+  ],
   [
     '02-status-processing.html',
-    orderStatusChangedTemplate({ order: sampleOrder, newStatus: 'processing', customerName: 'Ananya' }),
+    orderStatusChangedTemplate({
+      order: sampleOrder,
+      newStatus: 'processing',
+      customerName: 'Ananya',
+      logoSrc: previewLogoSrc,
+    }),
   ],
   [
     '03-status-shipped.html',
-    orderStatusChangedTemplate({ order: sampleOrder, newStatus: 'shipped', customerName: 'Ananya' }),
+    orderStatusChangedTemplate({
+      order: sampleOrder,
+      newStatus: 'shipped',
+      customerName: 'Ananya',
+      logoSrc: previewLogoSrc,
+    }),
   ],
   [
     '04-status-out-for-delivery.html',
@@ -49,15 +65,26 @@ const previews = [
       order: sampleOrder,
       newStatus: 'out_for_delivery',
       customerName: 'Ananya',
+      logoSrc: previewLogoSrc,
     }),
   ],
   [
     '05-status-delivered.html',
-    orderStatusChangedTemplate({ order: sampleOrder, newStatus: 'delivered', customerName: 'Ananya' }),
+    orderStatusChangedTemplate({
+      order: sampleOrder,
+      newStatus: 'delivered',
+      customerName: 'Ananya',
+      logoSrc: previewLogoSrc,
+    }),
   ],
   [
     '06-status-cancelled.html',
-    orderStatusChangedTemplate({ order: sampleOrder, newStatus: 'cancelled', customerName: 'Ananya' }),
+    orderStatusChangedTemplate({
+      order: sampleOrder,
+      newStatus: 'cancelled',
+      customerName: 'Ananya',
+      logoSrc: previewLogoSrc,
+    }),
   ],
   [
     '07-status-refund-processed.html',
@@ -66,15 +93,38 @@ const previews = [
       newStatus: 'refund_processed',
       customerName: 'Ananya',
       refundAmount: 1248,
+      logoSrc: previewLogoSrc,
     }),
   ],
   [
     '08-tracking-updated-combined.html',
-    trackingUpdatedTemplate({ order: sampleOrder, customerName: 'Ananya', alsoShipped: true }),
+    trackingUpdatedTemplate({
+      order: sampleOrder,
+      customerName: 'Ananya',
+      alsoShipped: true,
+      logoSrc: previewLogoSrc,
+    }),
   ],
   [
     '09-payment-failed.html',
-    paymentFailedTemplate({ order: sampleOrder, customerName: 'Ananya' }),
+    paymentFailedTemplate({ order: sampleOrder, customerName: 'Ananya', logoSrc: previewLogoSrc }),
+  ],
+  [
+    '10-rating-reminder.html',
+    ratingReminderTemplate({
+      order: sampleOrder,
+      customerName: 'Ananya',
+      unratedItems: sampleOrder.items,
+      logoSrc: previewLogoSrc,
+    }),
+  ],
+  [
+    '11-password-reset.html',
+    passwordResetTemplate({
+      name: 'Ananya',
+      resetUrl: 'http://localhost:5173/reset-password?token=sampletoken123456',
+      logoSrc: previewLogoSrc,
+    }),
   ],
 ];
 

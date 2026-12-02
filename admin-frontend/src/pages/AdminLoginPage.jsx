@@ -11,7 +11,7 @@ export default function AdminLoginPage() {
   const isHydrated = useAdminAuthStore((s) => s.isHydrated);
   const setSession = useAdminAuthStore((s) => s.setSession);
 
-  const [mobile, setMobile] = useState('');
+  const [email, setEmail] = useState('');
   const [password, setPassword] = useState('');
   const [showPassword, setShowPassword] = useState(false);
   const [loading, setLoading] = useState(false);
@@ -27,7 +27,7 @@ export default function AdminLoginPage() {
     e.preventDefault();
     setLoading(true);
     try {
-      const res = await api.post('/v1/auth/login', { mobile, password });
+      const res = await api.post('/v1/auth/login', { email: email.trim().toLowerCase(), password });
       const { user: loggedInUser, accessToken, refreshToken } = res.data.data;
       if (!['admin', 'staff'].includes(loggedInUser.role)) {
         toast.error('Access restricted to ORGION admin and staff accounts');
@@ -59,18 +59,17 @@ export default function AdminLoginPage() {
 
         <form onSubmit={handleSubmit} autoComplete="off" className="mt-7 space-y-4">
           <div>
-            <label className="label-micro block mb-1.5">Mobile Number</label>
+            <label className="label-micro block mb-1.5">Email Address</label>
             <input
               required
-              type="tel"
-              name="admin_mobile_input"
-              maxLength={10}
-              autoComplete="off"
+              type="email"
+              name="admin_email_input"
+              autoComplete="email"
               readOnly={!unlockInputs}
               onFocus={() => setUnlockInputs(true)}
-              value={mobile}
-              onChange={(e) => setMobile(e.target.value)}
-              placeholder="Enter 10-digit mobile number"
+              value={email}
+              onChange={(e) => setEmail(e.target.value)}
+              placeholder="admin@orgion.in"
               className="input-field"
             />
           </div>

@@ -56,7 +56,16 @@ function getPublicSiteConfig() {
   };
 }
 
+function getPrimaryCustomerUrl() {
+  const first = String(siteConfig.clientCustomerUrl || 'http://localhost:5173')
+    .split(',')
+    .map((u) => u.trim())
+    .find(Boolean);
+  return (first || 'http://localhost:5173').replace(/\/+$/, '');
+}
+
 module.exports = {
   siteConfig,
   getPublicSiteConfig,
+  getPrimaryCustomerUrl,
 };

@@ -1,4 +1,4 @@
-import React, { useState } from 'react';
+import React, { useEffect, useState } from 'react';
 import { Link, useNavigate, useSearchParams } from 'react-router-dom';
 import { Helmet } from 'react-helmet-async';
 import { useForm } from 'react-hook-form';
@@ -11,7 +11,7 @@ import { useCartStore } from '../stores/cartStore';
 import PasswordInput from '../components/common/PasswordInput';
 
 const loginSchema = z.object({
-  mobile: z.string().regex(/^[6-9]\d{9}$/, 'Enter a valid 10-digit Indian mobile number'),
+  email: z.string().trim().email('Enter a valid email address'),
   password: z.string().min(1, 'Password is required'),
 });
 
@@ -36,7 +36,7 @@ export function LoginPage() {
     formState: { errors, isSubmitting },
   } = useForm({
     resolver: zodResolver(loginSchema),
-    defaultValues: { mobile: '', password: '' },
+    defaultValues: { email: '', password: '' },
   });
 
   const onSubmit = async (values) => {
@@ -67,19 +67,18 @@ export function LoginPage() {
 
           <form onSubmit={handleSubmit(onSubmit)} autoComplete="off" className="mt-5 sm:mt-7 space-y-3 sm:space-y-4">
             <div>
-              <label className="label-micro block mb-1.5">Mobile Number</label>
+              <label className="label-micro block mb-1.5">Email Address</label>
               <input
-                type="tel"
-                maxLength={10}
-                autoComplete="off"
+                type="email"
+                autoComplete="email"
                 readOnly={!unlockInputs}
                 onFocus={() => setUnlockInputs(true)}
-                placeholder="Enter 10-digit mobile number"
-                {...register('mobile')}
+                placeholder="you@example.com"
+                {...register('email')}
                 className="input-field"
               />
-              {errors.mobile && (
-                <p className="mt-1 text-xs text-status-danger">{errors.mobile.message}</p>
+              {errors.email && (
+                <p className="mt-1 text-xs text-status-danger">{errors.email.message}</p>
               )}
             </div>
 
@@ -246,34 +245,23 @@ export function RegisterPage() {
 }
 
 export function ForgotPasswordPage() {
-  const navigate = useNavigate();
-  const [step, setStep] = useState(1);
-  const [mobile, setMobile] = useState('');
-  const [otp, setOtp] = useState('');
-  const [newPassword, setNewPassword] = useState('');
+  const [email, setEmail] = useState('');
+  const [sentEmail, setSentEmail] = useState('');
   const [loading, setLoading] = useState(false);
 
-  const handleRequestOtp = async (e) => {
+  const handleRequestReset = async (e) => {
     e.preventDefault();
-    setLoading(true);
-    try {
-      await api.post('/v1/auth/forgot-password', { mobile });
-      toast.success('If your mobile is registered, an OTP has been dispatched.');
-      setStep(2);
-    } catch (err) {
-      toast.error(getErrorMessage(err));
-    } finally {
-      setLoading(false);
+    const normalizedEmail = email.trim().toLowerCase();
+    if (!normalizedEmail) {
+      toast.error('Please enter your email address');
+      return;
     }
-  };
 
-  const handleReset = async (e) => {
-    e.preventDefault();
     setLoading(true);
     try {
-      await api.post('/v1/auth/reset-password', { mobile, otp, newPassword });
-      toast.success('Password updated! Please sign in.');
-      navigate('/login');
+      await api.post('/v1/auth/forgot-password', { email: normalizedEmail });
+      toast.success('If an account exists with this email, a reset link has been sent.');
+      setSentEmail(normalizedEmail);
     } catch (err) {
       toast.error(getErrorMessage(err));
     } finally {
@@ -284,57 +272,203 @@ export function ForgotPasswordPage() {
   return (
     <>
       <Helmet>
-        <title>Reset Password — ORGION</title>
+        <title>Forgot Password — ORGION</title>
       </Helmet>
-      <div className="mx-auto max-w-md px-6 pt-8 pb-16">
-        <div className="luxury-card p-8">
-          <h1 className="font-serif text-3xl font-semibold text-primary-dark">Reset Password</h1>
-          {step === 1 ? (
-            <form onSubmit={handleRequestOtp} className="mt-6 space-y-4">
+      <div className="mx-auto max-w-md px-4 sm:px-6 pt-4 sm:pt-8 pb-10 sm:pb-16">
+        <div className="luxury-card p-5 sm:p-8">
+          <h1 className="font-serif text-2xl sm:text-3xl font-semibold text-primary-dark">
+            {sentEmail ? 'Check Your Email' : 'Forgot Password'}
+          </h1>
+
+          {!sentEmail ? (
+            <form onSubmit={handleRequestReset} className="mt-5 space-y-4">
               <p className="text-sm text-text-muted">
-                Enter your registered 10-digit mobile number to receive a verification OTP.
+                Enter your registered email address and we&apos;ll send you a link to set a new
+                password.
               </p>
               <div>
-                <label className="label-micro block mb-1.5">Mobile Number</label>
+                <label className="label-micro block mb-1.5">Email Address</label>
                 <input
+                  type="email"
                   required
-                  maxLength={10}
-                  value={mobile}
-                  onChange={(e) => setMobile(e.target.value)}
+                  autoComplete="email"
+                  value={email}
+                  onChange={(e) => setEmail(e.target.value)}
                   className="input-field"
-                  placeholder="Enter 10-digit mobile number"
+                  placeholder="you@example.com"
                 />
               </div>
               <button type="submit" disabled={loading} className="btn-primary w-full">
-                {loading ? 'Sending OTP...' : 'Send OTP'}
+                {loading ? 'Sending Reset Link...' : 'Send Reset Link'}
               </button>
+              <p className="text-center text-sm text-text-muted pt-1">
+                Remembered your password?{' '}
+                <Link to="/login" className="text-primary font-medium hover:underline">
+                  Back to Sign In
+                </Link>
+              </p>
             </form>
           ) : (
-            <form onSubmit={handleReset} className="mt-6 space-y-4">
-              <p className="text-xs text-text-muted">
-                Enter the 6-digit OTP (in development, check the backend console log).
+            <div className="mt-5 space-y-4">
+              <p className="text-sm text-text-muted">
+                If an account exists for{' '}
+                <span className="font-medium text-text-dark">{sentEmail}</span>, we&apos;ve sent a
+                password reset link. The link expires in 30 minutes.
               </p>
-              <div>
-                <label className="label-micro block mb-1.5">6-Digit OTP</label>
-                <input
-                  required
-                  maxLength={6}
-                  value={otp}
-                  onChange={(e) => setOtp(e.target.value)}
-                  className="input-field"
-                />
+              <p className="text-xs text-text-muted">
+                Didn&apos;t see the email? Check your spam folder or try sending another link.
+              </p>
+              <div className="space-y-2.5 pt-1">
+                <button
+                  type="button"
+                  onClick={() => setSentEmail('')}
+                  className="btn-primary w-full"
+                >
+                  Use Another Email
+                </button>
+                <Link
+                  to="/login"
+                  className="block text-center text-sm text-primary font-medium hover:underline py-1"
+                >
+                  Back to Sign In
+                </Link>
               </div>
+            </div>
+          )}
+        </div>
+      </div>
+    </>
+  );
+}
+
+export function ResetPasswordPage() {
+  const navigate = useNavigate();
+  const [searchParams] = useSearchParams();
+  const token = (searchParams.get('token') || '').trim();
+
+  const [checking, setChecking] = useState(Boolean(token));
+  const [tokenValid, setTokenValid] = useState(false);
+  const [tokenError, setTokenError] = useState('');
+  const [newPassword, setNewPassword] = useState('');
+  const [confirmPassword, setConfirmPassword] = useState('');
+  const [submitting, setSubmitting] = useState(false);
+
+  useEffect(() => {
+    if (!token) {
+      setChecking(false);
+      setTokenValid(false);
+      setTokenError('Missing reset token. Please request a new password reset link.');
+      return;
+    }
+
+    let cancelled = false;
+    setChecking(true);
+    api
+      .get('/v1/auth/reset-password/verify', { params: { token } })
+      .then(() => {
+        if (!cancelled) {
+          setTokenValid(true);
+          setTokenError('');
+        }
+      })
+      .catch((err) => {
+        if (!cancelled) {
+          setTokenValid(false);
+          setTokenError(getErrorMessage(err));
+        }
+      })
+      .finally(() => {
+        if (!cancelled) setChecking(false);
+      });
+
+    return () => {
+      cancelled = true;
+    };
+  }, [token]);
+
+  const handleReset = async (e) => {
+    e.preventDefault();
+    if (newPassword.length < 8) {
+      toast.error('Password must be at least 8 characters');
+      return;
+    }
+    if (newPassword !== confirmPassword) {
+      toast.error('Passwords do not match');
+      return;
+    }
+
+    setSubmitting(true);
+    try {
+      await api.post('/v1/auth/reset-password', { token, newPassword });
+      toast.success('Password updated! Please sign in with your new password.');
+      navigate('/login', { replace: true });
+    } catch (err) {
+      toast.error(getErrorMessage(err));
+    } finally {
+      setSubmitting(false);
+    }
+  };
+
+  return (
+    <>
+      <Helmet>
+        <title>Set New Password — ORGION</title>
+      </Helmet>
+      <div className="mx-auto max-w-md px-4 sm:px-6 pt-4 sm:pt-8 pb-10 sm:pb-16">
+        <div className="luxury-card p-5 sm:p-8">
+          <h1 className="font-serif text-2xl sm:text-3xl font-semibold text-primary-dark">
+            Set New Password
+          </h1>
+
+          {checking ? (
+            <p className="mt-4 text-sm text-text-muted">Verifying your reset link...</p>
+          ) : !tokenValid ? (
+            <div className="mt-5 space-y-4">
+              <p className="text-sm text-status-danger">
+                {tokenError || 'This password reset link is invalid or has expired.'}
+              </p>
+              <Link
+                to="/forgot-password"
+                className="btn-primary w-full inline-flex items-center justify-center"
+              >
+                Request New Reset Link
+              </Link>
+              <Link
+                to="/login"
+                className="block text-center text-sm text-primary font-medium hover:underline py-1"
+              >
+                Back to Sign In
+              </Link>
+            </div>
+          ) : (
+            <form onSubmit={handleReset} className="mt-5 space-y-4">
+              <p className="text-sm text-text-muted">
+                Choose a new password of at least 8 characters for your account.
+              </p>
               <div>
                 <label className="label-micro block mb-1.5">New Password</label>
                 <PasswordInput
                   required
                   minLength={8}
+                  autoComplete="new-password"
                   value={newPassword}
                   onChange={(e) => setNewPassword(e.target.value)}
+                  placeholder="At least 8 characters"
                 />
               </div>
-              <button type="submit" disabled={loading} className="btn-primary w-full">
-                {loading ? 'Resetting...' : 'Update Password'}
+              <div>
+                <label className="label-micro block mb-1.5">Confirm New Password</label>
+                <PasswordInput
+                  required
+                  minLength={8}
+                  autoComplete="new-password"
+                  value={confirmPassword}
+                  onChange={(e) => setConfirmPassword(e.target.value)}
+                  placeholder="Re-enter your new password"
+                />
+              </div>
+              <button type="submit" disabled={submitting} className="btn-primary w-full">
+                {submitting ? 'Updating Password...' : 'Set New Password'}
               </button>
             </form>
           )}

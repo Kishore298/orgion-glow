@@ -1,10 +1,12 @@
+const fs = require('fs');
 const nodemailer = require('nodemailer');
 const NotificationLog = require('../models/NotificationLog');
 const User = require('../models/User');
 const env = require('../config/env');
-const { siteConfig } = require('../config/site.config');
+const { getPrimaryCustomerUrl } = require('../config/site.config');
 const { formatINR } = require('../utils/currency');
 const { getFirebaseMessaging } = require('../config/firebase');
+const { BRAND_LOGO_CID, BRAND_LOGO_PATH } = require('../templates/email/layout');
 const {
   orderConfirmedTemplate,
   orderStatusChangedTemplate,
@@ -52,12 +54,43 @@ function buildEmailContent(event, payload) {
   }
 }
 
+function prepareBrandedMailOptions({ to, subject, html, text }) {
+  let finalHtml = html || '';
+  const attachments = [];
+
+  if (finalHtml && fs.existsSync(BRAND_LOGO_PATH)) {
+    const logoUrlPattern = /https?:\/\/[^"'\s>]*\/orgion-logo\.png/gi;
+    const hasLogoUrl = logoUrlPattern.test(finalHtml);
+    const hasCidRef = finalHtml.includes(`cid:${BRAND_LOGO_CID}`);
+    if (hasLogoUrl) {
+      finalHtml = finalHtml.replace(logoUrlPattern, `cid:${BRAND_LOGO_CID}`);
+    }
+    if (hasLogoUrl || hasCidRef) {
+      attachments.push({
+        filename: 'orgion-logo.png',
+        path: BRAND_LOGO_PATH,
+        cid: BRAND_LOGO_CID,
+        contentDisposition: 'inline',
+      });
+    }
+  }
+
+  return {
+    from: env.EMAIL_FROM,
+    to,
+    subject,
+    html: finalHtml,
+    text,
+    ...(attachments.length ? { attachments } : {}),
+  };
+}
+
 function buildPushContent(event, payload) {
   const { order } = payload;
   const orderId = String(order._id);
   const orderRef = order.orderNumber || orderId;
   const trackingId = order.tracking?.trackingId || '';
-  const baseUrl = (siteConfig.clientCustomerUrl || 'http://localhost:5173').replace(/\/$/, '');
+  const baseUrl = getPrimaryCustomerUrl();
   const adminBaseUrl = (siteConfig.clientAdminUrl || 'http://localhost:5174').replace(/\/$/, '');
 
   if (event === 'ORDER_STATUS_CHANGED' && payload.newStatus === 'delivered') {
@@ -169,13 +202,14 @@ async function sendEmailWithRetry(log, emailAddress, content, deps = {}) {
         }
         info = { messageId: `dev-stub-${Date.now()}` };
       } else {
-        info = await mailer.sendMail({
-          from: env.EMAIL_FROM,
-          to: emailAddress,
-          subject: content.subject,
-          html: content.html,
-          text: content.text,
-        });
+        info = await mailer.sendMail(
+          prepareBrandedMailOptions({
+            to: emailAddress,
+            subject: content.subject,
+            html: content.html,
+            text: content.text,
+          })
+        );
       }
 
       await NotificationLog.findByIdAndUpdate(log._id, {
@@ -497,9 +531,29 @@ async function retryFailedNotifications() {
   return failedLogs.length;
 }
 
+async function sendDirectEmail({ to, subject, html, text }) {
+  const mailer = getMailTransporter();
+  if (!mailer) {
+    if (env.NODE_ENV !== 'test') {
+      console.log(`[Email:dev-stub] To=${to} | Subject="${subject}"\n${text || ''}`);
+    }
+    return { ok: true, devStub: true };
+  }
+  const info = await mailer.sendMail(
+    prepareBrandedMailOptions({
+      to,
+      subject,
+      html,
+      text,
+    })
+  );
+  return { ok: true, messageId: info?.messageId };
+}
+
 module.exports = {
   notify,
   notifyNow,
   resendNotificationLog,
   retryFailedNotifications,
+  sendDirectEmail,
 };

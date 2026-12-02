@@ -50,6 +50,7 @@ const userSchema = new mongoose.Schema(
       type: String,
       trim: true,
       lowercase: true,
+      unique: true,
       sparse: true,
     },
     passwordHash: { type: String, required: true, select: false },
@@ -65,6 +66,8 @@ const userSchema = new mongoose.Schema(
     refreshTokens: { type: [refreshTokenSchema], select: false, default: [] },
     resetOtpHash: { type: String, select: false },
     resetOtpExpiresAt: { type: Date, select: false },
+    resetTokenHash: { type: String, select: false },
+    resetTokenExpiresAt: { type: Date, select: false },
     lastLoginAt: { type: Date },
   },
   { timestamps: true }
