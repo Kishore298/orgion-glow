@@ -28,8 +28,26 @@ const app = express();
 
 app.set('trust proxy', 1);
 
+function parseAllowedOrigins(...values) {
+  const origins = new Set();
+  for (const val of values) {
+    if (!val) continue;
+    for (const part of String(val).split(',')) {
+      const normalized = part.trim().replace(/\/+$/, '');
+      if (normalized) origins.add(normalized);
+    }
+  }
+  return origins;
+}
+
+const allowedOrigins = parseAllowedOrigins(env.CLIENT_CUSTOMER_URL, env.CLIENT_ADMIN_URL);
+
 const corsOptions = {
-  origin: true,
+  origin(origin, callback) {
+    if (!origin) return callback(null, true);
+    const normalized = origin.trim().replace(/\/+$/, '');
+    return callback(null, allowedOrigins.has(normalized));
+  },
   credentials: true,
 };
 app.use(cors(corsOptions));
